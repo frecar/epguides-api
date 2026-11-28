@@ -37,6 +37,7 @@ docs/
 
 Makefile
 mkdocs.yml
-verify_llm.py
 
 .claude/
+evalkit/
+evals/

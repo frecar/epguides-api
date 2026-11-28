@@ -1,0 +1,86 @@
+name: LLM evals
+
+on:
+  pull_request:
+    paths:
+      - "app/services/llm_service.py"
+      - "evals/**"
+      - "evalkit/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: llm-eval-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --frozen
+      - name: Fetch the nightly eval state
+        run: uv run --frozen evalkit state-fetch --dest "$RUNNER_TEMP/eval-state" --allow-missing
+      - name: Score the LLM capabilities (advisory)
+        env:
+          LLM_ENABLED: "true"
+          LLM_API_URL: ${{ vars.LLM_EVAL_API_URL }}
+          LLM_API_KEY: ${{ secrets.LLM_EVAL_API_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/eval-out"
+          if [ -z "$LLM_API_KEY" ] || [ -z "$LLM_API_URL" ]; then
+            echo "::notice::LLM_EVAL_API_KEY or LLM_EVAL_API_URL is not set for this repository; evals skipped."
+            echo "LLM eval settings not set; evals skipped." > "$RUNNER_TEMP/eval-out/skipped.txt"
+            exit 0
+          fi
+          t0=$(date +%s)
+          uv run --frozen evalkit run --state "$RUNNER_TEMP/eval-state" --out "$RUNNER_TEMP/eval-out" --markdown "$RUNNER_TEMP/eval-out/table.md" --advisory
+          echo "- job step ran $(( $(date +%s) - t0 ))s" >> "$RUNNER_TEMP/eval-out/table.md"
+          cat "$RUNNER_TEMP/eval-out/table.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-out
+          path: ${{ runner.temp }}/eval-out
+          if-no-files-found: ignore
+          retention-days: 14
+
+  comment:
+    needs: eval
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: eval-out
+          path: ${{ runner.temp }}/eval-out
+      - name: Post or update the score table
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          EVAL_RESULT: ${{ needs.eval.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          table="$RUNNER_TEMP/eval-out/table.md"
+          if [ "$EVAL_RESULT" != success ] || [ ! -s "$table" ]; then
+            mkdir -p "$(dirname "$table")"
+            printf '%s\n\n%s\n' '<!-- evalkit -->' \
+              "**LLM evals did not produce a score table** (eval job: $EVAL_RESULT). No scores for this head; see $RUN_URL" > "$table"
+            echo "::warning::eval job $EVAL_RESULT; posted a no-scores notice in place of the table"
+          fi
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- evalkit -->")))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$table" >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$table" >/dev/null
+          fi
