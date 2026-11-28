@@ -3,3 +3,5 @@ extend-ignore-re = ['a\[s\]gard']
 
 [default.extend-words]
 nd = "nd"
+nothin = "nothin"
+Nothin = "Nothin"

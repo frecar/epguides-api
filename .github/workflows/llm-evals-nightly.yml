@@ -1,0 +1,43 @@
+name: LLM evals nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: llm-eval-nightly
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --frozen
+      - name: Score main, refresh the corpus and record the drift
+        env:
+          LLM_ENABLED: "true"
+          LLM_API_URL: ${{ vars.LLM_EVAL_API_URL }}
+          LLM_API_KEY: ${{ secrets.LLM_EVAL_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$LLM_API_KEY" ] || [ -z "$LLM_API_URL" ]; then
+            echo "::notice::LLM eval settings are not set for this repository; nightly drift run skipped."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          uv run --frozen evalkit nightly --repo "$GITHUB_REPOSITORY" --prom "$RUNNER_TEMP/llm_eval.prom" --publish
+          cat "$RUNNER_TEMP/llm_eval.prom" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: llm-eval-drift
+          path: ${{ runner.temp }}/llm_eval.prom
+          if-no-files-found: ignore
+          retention-days: 30

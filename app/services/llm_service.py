@@ -45,11 +45,7 @@ async def parse_natural_language_query(
     """
     Use LLM to parse complex natural language queries.
 
-    This function is useful for queries that can't be parsed with regex,
-    such as:
-    - "episodes where Walter dies"
-    - "first half of season 3"
-    - "episodes with ratings above 9.0"
+    Covers queries that regex patterns cannot parse; `evals/nl_query/cases.jsonl` is the spec.
 
     Args:
         query: Natural language search query.

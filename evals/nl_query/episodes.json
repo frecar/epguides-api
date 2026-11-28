@@ -1,0 +1,162 @@
+{
+ "breaking-bad": [
+  {
+   "season": 1,
+   "number": 1,
+   "title": "Pilot",
+   "release_date": "2008-01-20"
+  },
+  {
+   "season": 1,
+   "number": 2,
+   "title": "Cat's in the Bag...",
+   "release_date": "2008-01-27"
+  },
+  {
+   "season": 1,
+   "number": 3,
+   "title": "...And the Bag's in the River",
+   "release_date": "2008-02-03"
+  },
+  {
+   "season": 1,
+   "number": 4,
+   "title": "Cancer Man",
+   "release_date": "2008-02-10"
+  },
+  {
+   "season": 1,
+   "number": 5,
+   "title": "Gray Matter",
+   "release_date": "2008-02-17"
+  },
+  {
+   "season": 1,
+   "number": 6,
+   "title": "Crazy Handful of Nothin'",
+   "release_date": "2008-02-24"
+  },
+  {
+   "season": 1,
+   "number": 7,
+   "title": "A No-Rough-Stuff-Type Deal",
+   "release_date": "2008-03-02"
+  },
+  {
+   "season": 2,
+   "number": 1,
+   "title": "Seven Thirty-Seven",
+   "release_date": "2009-03-08"
+  },
+  {
+   "season": 2,
+   "number": 2,
+   "title": "Grilled",
+   "release_date": "2009-03-15"
+  },
+  {
+   "season": 2,
+   "number": 3,
+   "title": "Bit by a Dead Bee",
+   "release_date": "2009-03-22"
+  },
+  {
+   "season": 2,
+   "number": 4,
+   "title": "Down",
+   "release_date": "2009-03-29"
+  },
+  {
+   "season": 2,
+   "number": 5,
+   "title": "Breakage",
+   "release_date": "2009-04-05"
+  },
+  {
+   "season": 2,
+   "number": 6,
+   "title": "Peekaboo",
+   "release_date": "2009-04-12"
+  },
+  {
+   "season": 2,
+   "number": 7,
+   "title": "Negro y Azul",
+   "release_date": "2009-04-19"
+  },
+  {
+   "season": 2,
+   "number": 8,
+   "title": "Better Call Saul",
+   "release_date": "2009-04-26"
+  },
+  {
+   "season": 2,
+   "number": 9,
+   "title": "4 Days Out",
+   "release_date": "2009-05-03"
+  },
+  {
+   "season": 2,
+   "number": 10,
+   "title": "Over",
+   "release_date": "2009-05-10"
+  },
+  {
+   "season": 2,
+   "number": 11,
+   "title": "Mandala",
+   "release_date": "2009-05-17"
+  },
+  {
+   "season": 2,
+   "number": 12,
+   "title": "Phoenix",
+   "release_date": "2009-05-24"
+  },
+  {
+   "season": 2,
+   "number": 13,
+   "title": "ABQ",
+   "release_date": "2009-05-31"
+  }
+ ],
+ "the-office-us": [
+  {
+   "season": 1,
+   "number": 1,
+   "title": "Pilot",
+   "release_date": "2005-03-24"
+  },
+  {
+   "season": 1,
+   "number": 2,
+   "title": "Diversity Day",
+   "release_date": "2005-03-31"
+  },
+  {
+   "season": 1,
+   "number": 3,
+   "title": "Health Care",
+   "release_date": "2005-04-07"
+  },
+  {
+   "season": 1,
+   "number": 4,
+   "title": "The Alliance",
+   "release_date": "2005-04-14"
+  },
+  {
+   "season": 1,
+   "number": 5,
+   "title": "Basketball",
+   "release_date": "2005-04-21"
+  },
+  {
+   "season": 1,
+   "number": 6,
+   "title": "Hot Girl",
+   "release_date": "2005-04-28"
+  }
+ ]
+}

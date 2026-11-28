@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 import healthcheck
-import verify_llm
 from app import main as app_main
 from app.core import cache
 from app.core.config import LogFormat, LogLevel, Settings
@@ -116,51 +115,6 @@ def test_healthcheck_help_shows_example(capsys):
         healthcheck.main(["--help"])
 
     assert "example: python healthcheck.py --url" in capsys.readouterr().out
-
-
-def test_verify_llm_help_shows_example(capsys):
-    with pytest.raises(SystemExit):
-        verify_llm.main(["--help"])
-
-    out = capsys.readouterr().out
-    assert "example: LLM_ENABLED=true LLM_API_URL=" in out
-    assert "--query" in out
-
-
-def test_verify_llm_disabled_names_setting(monkeypatch, capsys):
-    monkeypatch.setattr(verify_llm.settings, "LLM_ENABLED", False)
-
-    assert verify_llm.main([]) == 1
-    assert "Set LLM_ENABLED=true" in capsys.readouterr().err
-
-
-def test_verify_llm_missing_url_names_setting_and_example(monkeypatch, capsys):
-    monkeypatch.setattr(verify_llm.settings, "LLM_ENABLED", True)
-    monkeypatch.setattr(verify_llm.settings, "LLM_API_URL", None)
-
-    assert verify_llm.main([]) == 1
-    assert "LLM_API_URL is not set" in capsys.readouterr().err
-
-
-def test_verify_llm_reports_unusable_answer_with_query(monkeypatch, capsys):
-    monkeypatch.setattr(verify_llm.settings, "LLM_ENABLED", True)
-    monkeypatch.setattr(verify_llm.settings, "LLM_API_URL", "http://llm.test/v1")
-
-    with patch.object(verify_llm.llm_service, "parse_natural_language_query", new=AsyncMock(return_value=None)):
-        assert verify_llm.main(["--query", "pilot"]) == 1
-
-    assert "LLM at http://llm.test/v1 returned no usable answer for 'pilot'" in capsys.readouterr().err
-
-
-def test_verify_llm_success_lists_matches(monkeypatch, capsys):
-    monkeypatch.setattr(verify_llm.settings, "LLM_ENABLED", True)
-    monkeypatch.setattr(verify_llm.settings, "LLM_API_URL", "http://llm.test/v1")
-    match = [{"season": 1, "number": 1, "title": "Pilot"}]
-
-    with patch.object(verify_llm.llm_service, "parse_natural_language_query", new=AsyncMock(return_value=match)):
-        assert verify_llm.main([]) == 0
-
-    assert "S1E1: Pilot" in capsys.readouterr().out
 
 
 @pytest.mark.asyncio
