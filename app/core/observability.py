@@ -37,7 +37,7 @@ SENSITIVE_KEYS = frozenset(
 )
 
 
-def scrub_event_recursive(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
+def scrub_event_recursive(event: Any, hint: dict[str, Any]) -> Any:
     """Redact every sensitive key at any depth; sentry-sdk 3 has no recursive scrubber."""
     _scrub_in_place(event)
     return event
