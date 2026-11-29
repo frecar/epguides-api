@@ -8,6 +8,8 @@ corresponding environment variables.
 import re
 from typing import Any
 
+from sentry_sdk.types import DataCollectionUserOptions
+
 from app.core.config import settings
 
 FILTERED = "[Filtered]"
@@ -38,7 +40,7 @@ SENSITIVE_KEYS = frozenset(
 )
 
 
-DATA_COLLECTION = {
+DATA_COLLECTION: DataCollectionUserOptions = {
     "user_info": False,
     "stack_frame_variables": False,
     "http_bodies": [],
