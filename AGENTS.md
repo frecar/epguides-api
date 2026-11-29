@@ -28,16 +28,14 @@ app/
 │   ├── show_service.py  # Business logic
 │   ├── epguides.py      # External API calls
 │   └── llm_service.py   # Natural language queries
-└── tests/               # 95% coverage floor
+└── tests/
 ```
 
 **Flow:** Endpoints -> Services -> External APIs, with Redis caching at service layer.
 
-## Git Workflow (Standard)
-- **Commit Messages:** Use descriptive prefixes (`feat:`, `fix:`, `refactor:`, `chore:`, `docs:`).
-- **Branching:** Work on feature branches from latest `origin/main`; never push directly to `main`.
-- **Merge:** Follow the synced CORE merge discipline above: merge only through the project's gated path after required checks are green.
-- **Pre-commit:** Ensure pre-commit hooks pass before pushing.
+## Commits
+
+Use descriptive prefixes: `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`.
 
 ## Deployment Workflow
 
@@ -62,7 +60,7 @@ This repo defines and adheres to a Python-service quality baseline:
 - **Dependency manager:** `uv` with `uv.lock` committed. Docker builds use `uv sync --frozen --no-dev` so any lockfile drift fails the build instead of silently re-resolving.
 - **Lint + format:** `ruff` (target `py314`, matching the committed `.python-version` and `requires-python = ">=3.14"`).
 - **Type-check:** `mypy` with `check_untyped_defs` + `warn_unused_ignores` + `strict_optional` floor; strict mode opt-in per module.
-- **Tests:** `pytest` + `pytest-cov`. **95% coverage floor** at the pre-commit + CI gate (`fail_under = 95` in `pyproject.toml`). Commits below the floor are rejected.
+- **Tests:** `pytest` + `pytest-cov`; the coverage gate is `fail_under` in `pyproject.toml`.
 - **API contract gate:** `app/tests/test_api_contract.py` (driven by the `app/contract_engine.py` engine + the `app/contract.py` `MUST_COVER` registry) is a per-PR regression gate over the *published OpenAPI contract*. The engine is a deliberate vendored copy of the shared internal OpenAPI contract engine (this public repo cannot take a private dependency — same standing exception as the vendored `scripts/compute_xdist_workers.py`); keep it in sync by hand, do not replace it with a private-repo dependency. It boots the app in-process (FastAPI `TestClient`, no network) and asserts every anonymous, no-required-param GET route (`/shows/`, `/health`, `/health/ready`, `/health/llm`, `/health/cache`) still returns `200` with a body that validates against its **declared** OpenAPI `200` response schema. A route that starts `500`ing, serves a non-JSON error stub, drifts its response shape, or disappears from the schema (the `MUST_COVER` floor in `app/contract.py`) fails the test — and so the PR — before merge. The contract definition (anonymous-GET eligibility filter + `MUST_COVER` floor + declared-200-schema validation) is the single source of truth: the same engine shape can be pointed at the deployed `/openapi.json` for an out-of-band post-deploy probe, so the pre-merge gate and any deployed check cannot disagree on "the contract". Add a new public anonymous GET route → add it to `MUST_COVER`.
 - **Security:** CVE coverage is layered in CI — `pip-audit --strict --require-hashes` against the exported (hashed) transitive dependency set, plus a Trivy filesystem scan (reads `uv.lock`) and a Trivy image scan of the built runtime. CRITICAL findings gate the merge; HIGH surface as annotations. Unfixable findings with no upstream patch are suppressed via `.trivyignore` / `ignore-unfixed` with a tracking trail — never silenced silently.
 - **Public surface:** `scripts/check-no-internal-refs.sh` runs in pre-commit and CI. Keep source, docs, and examples standalone; use runtime configuration for private deployment values.
@@ -79,7 +77,7 @@ This repo defines and adheres to a Python-service quality baseline:
 make help          # Show all commands
 make up            # Start dev environment (Docker + hot reload)
 make down          # Stop all services
-make test          # Run tests (95% coverage floor)
+make test          # Run tests with coverage
 make fix           # Format + lint with ruff
 make doctor        # Check environment health
 make urls          # Show service URLs
@@ -180,8 +178,6 @@ results = await asyncio.gather(
 
 ## Testing
 
-95% coverage floor enforced by pre-commit. Commits below the floor are rejected.
-
 Mock patterns:
 ```python
 @patch("app.core.cache.cache_get", return_value=None)  # Cache miss
@@ -198,7 +194,7 @@ Runs automatically on commit:
 1. Trailing whitespace, YAML check, large files, merge conflicts, private keys
 2. Ruff lint + format
 3. Version update
-4. Tests with 95% coverage floor
+4. Tests with coverage gate
 
 Setup: `make setup` (runs `uv sync` to create `.venv` from `uv.lock`, then installs pre-commit hooks). Requires `uv` — install via https://docs.astral.sh/uv/.
 
