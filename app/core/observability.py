@@ -5,7 +5,10 @@ Everything in this module is disabled unless the deployment sets the
 corresponding environment variables.
 """
 
+import re
 from typing import Any
+
+from sentry_sdk.types import DataCollectionUserOptions
 
 from app.core.config import settings
 
@@ -37,6 +40,19 @@ SENSITIVE_KEYS = frozenset(
 )
 
 
+DATA_COLLECTION: DataCollectionUserOptions = {
+    "user_info": False,
+    "stack_frame_variables": False,
+    "http_bodies": [],
+    "cookies": {"mode": "off"},
+    "url_query_params": {"mode": "allowlist", "terms": []},
+    "graphql": {"document": False, "variables": False},
+    "gen_ai": {"inputs": False, "outputs": False},
+    "mcp": {"inputs": False, "outputs": False},
+    "database_query_data": False,
+}
+
+
 def scrub_event_recursive(event: Any, hint: dict[str, Any]) -> Any:
     """Redact every sensitive key at any depth; sentry-sdk 3 has no recursive scrubber."""
     _scrub_in_place(event)
@@ -48,11 +64,49 @@ def _scrub_in_place(node: Any) -> None:
         for key in list(node):
             if isinstance(key, str) and key.lower() in SENSITIVE_KEYS:
                 node[key] = FILTERED
+            elif isinstance(node[key], str):
+                node[key] = scrub_url_credentials(node[key])
             else:
                 _scrub_in_place(node[key])
     elif isinstance(node, list):
-        for item in node:
-            _scrub_in_place(item)
+        for index, item in enumerate(node):
+            if isinstance(item, str):
+                node[index] = scrub_url_credentials(item)
+            else:
+                _scrub_in_place(item)
+
+
+_URL_USERINFO = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@")
+_URL_QUERY_SECRET = re.compile(
+    r"(?P<key>[?&](?:token|access_token|refresh_token|api_key|apikey|key|secret|password|auth)=)[^&#\s]*",
+    re.IGNORECASE,
+)
+
+
+def scrub_url_credentials(value: str) -> str:
+    """Redact URL userinfo and secret-bearing query values."""
+    redacted = _URL_USERINFO.sub(lambda m: f"{m.group('scheme')}{FILTERED}@", value)
+    return _URL_QUERY_SECRET.sub(lambda m: f"{m.group('key')}{FILTERED}", redacted)
+
+
+def _scrub_breadcrumb_value(node: Any) -> Any:
+    if isinstance(node, str):
+        return scrub_url_credentials(node)
+    if isinstance(node, dict):
+        return {key: _scrub_breadcrumb_value(item) for key, item in node.items()}
+    if isinstance(node, list):
+        return [_scrub_breadcrumb_value(item) for item in node]
+    return node
+
+
+def scrub_breadcrumb(crumb: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
+    """Strip URL credentials from breadcrumb messages and data."""
+    message = crumb.get("message")
+    if isinstance(message, str):
+        crumb["message"] = scrub_url_credentials(message)
+    if isinstance(crumb.get("data"), dict):
+        crumb["data"] = _scrub_breadcrumb_value(crumb["data"])
+    return crumb
 
 
 def init_observability(release: str) -> None:
@@ -79,10 +133,6 @@ def init_observability(release: str) -> None:
         release=release,
         environment=settings.SENTRY_ENVIRONMENT,
         before_send=scrub_event_recursive,
-        data_collection={
-            "user_info": False,
-            "stack_frame_variables": False,
-            "http_bodies": [],
-            "cookies": {"mode": "off"},
-        },
+        before_breadcrumb=scrub_breadcrumb,
+        data_collection=DATA_COLLECTION,
     )

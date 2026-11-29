@@ -58,12 +58,8 @@ def test_observability_initialises_sentry_when_configured(monkeypatch):
         release="test-release",
         environment="test",
         before_send=observability.scrub_event_recursive,
-        data_collection={
-            "user_info": False,
-            "stack_frame_variables": False,
-            "http_bodies": [],
-            "cookies": {"mode": "off"},
-        },
+        before_breadcrumb=observability.scrub_breadcrumb,
+        data_collection=observability.DATA_COLLECTION,
     )
 
 
@@ -253,3 +249,51 @@ def test_real_captured_event_has_no_request_body(monkeypatch):
         assert secret_marker not in json.dumps(request), (
             f"request body marker leaked into the Sentry event's request context: {request}"
         )
+
+
+def test_data_collection_has_every_category_off():
+    config = observability.DATA_COLLECTION
+    assert config["user_info"] is False
+    assert config["stack_frame_variables"] is False
+    assert config["http_bodies"] == []
+    assert config["cookies"] == {"mode": "off"}
+    assert config["url_query_params"] == {"mode": "allowlist", "terms": []}
+    assert config["graphql"] == {"document": False, "variables": False}
+    assert config["gen_ai"] == {"inputs": False, "outputs": False}
+    assert config["mcp"] == {"inputs": False, "outputs": False}
+    assert config["database_query_data"] is False
+
+
+def test_breadcrumb_scrub_redacts_url_credentials():
+    crumb = {
+        "message": "GET https://user:pw@example.org/x?token=abc123&q=1",
+        "data": {"url": "https://example.org/y?api_key=zzz", "nested": ["https://a:b@h/"]},
+    }
+    result = observability.scrub_breadcrumb(crumb, {})
+    assert "pw" not in result["message"] and "abc123" not in result["message"]
+    assert "q=1" in result["message"]
+    assert "zzz" not in result["data"]["url"]
+    assert "a:b" not in result["data"]["nested"][0]
+
+
+def test_effective_resolved_config_is_off():
+    from sentry_sdk.data_collection import _resolve
+
+    resolved = _resolve(observability.DATA_COLLECTION)
+    assert resolved["gen_ai"] == {"inputs": False, "outputs": False}
+    assert resolved["mcp"] == {"inputs": False, "outputs": False}
+    assert resolved["database_query_data"] is False
+    assert resolved["user_info"] is False
+    assert resolved["http_bodies"] == []
+
+
+def test_event_scrub_redacts_url_credentials_in_strings():
+    event = {
+        "message": "failed https://user:pw@example.org/x?token=abc123",
+        "request": {"url": "https://example.org/y?api_key=zzz"},
+        "extra": {"urls": ["https://a:b@h/"]},
+    }
+    scrubbed = observability.scrub_event_recursive(event, {})
+    dumped = json.dumps(scrubbed)
+    for secret in ("user:pw", "abc123", "zzz", "a:b"):
+        assert secret not in dumped
