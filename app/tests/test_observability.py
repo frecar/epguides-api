@@ -22,7 +22,6 @@ def test_observability_is_noop_without_sentry_dsn(monkeypatch):
 
 def test_observability_initialises_sentry_when_configured(monkeypatch):
     sentry_sdk_mock = Mock()
-    scrubber_mod = Mock()
     fastapi_mod = Mock()
     starlette_mod = Mock()
     httpx_mod = Mock()
@@ -35,7 +34,6 @@ def test_observability_initialises_sentry_when_configured(monkeypatch):
         "sys.modules",
         {
             "sentry_sdk": sentry_sdk_mock,
-            "sentry_sdk.scrubber": scrubber_mod,
             "sentry_sdk.integrations.fastapi": fastapi_mod,
             "sentry_sdk.integrations.starlette": starlette_mod,
             "sentry_sdk.integrations.httpx": httpx_mod,
@@ -43,14 +41,14 @@ def test_observability_initialises_sentry_when_configured(monkeypatch):
     ):
         observability.init_observability(release="test-release")
 
-    scrubber_mod.EventScrubber.assert_called_once_with(recursive=True)
     fastapi_mod.FastApiIntegration.assert_called_once_with()
     starlette_mod.StarletteIntegration.assert_called_once_with()
     httpx_mod.HttpxIntegration.assert_called_once_with()
     sentry_sdk_mock.init.assert_called_once_with(
         dsn="https://example.invalid/1",
         traces_sample_rate=0.25,
-        profiles_sample_rate=0.05,
+        profile_session_sample_rate=0.05,
+        profile_lifecycle="trace",
         integrations=[
             fastapi_mod.FastApiIntegration.return_value,
             starlette_mod.StarletteIntegration.return_value,
@@ -59,10 +57,13 @@ def test_observability_initialises_sentry_when_configured(monkeypatch):
         trace_propagation_targets=["epguides.com", "api.tvmaze.com", "localhost"],
         release="test-release",
         environment="test",
-        include_local_variables=False,
-        send_default_pii=False,
-        max_request_body_size="never",
-        event_scrubber=scrubber_mod.EventScrubber.return_value,
+        before_send=observability.scrub_event_recursive,
+        data_collection={
+            "user_info": False,
+            "stack_frame_variables": False,
+            "http_bodies": [],
+            "cookies": {"mode": "off"},
+        },
     )
 
 

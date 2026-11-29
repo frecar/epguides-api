@@ -18,7 +18,7 @@ dependencies = [
     "httpx==0.28.1",
     "python-dateutil==3.0.0",
     "prometheus-client==0.26.0",
-    "sentry-sdk==2.75.0",
+    "sentry-sdk>=3.0.1,<4",
     "orjson==3.13.0",
     "setuptools==84.2.1",
     "msgpack>=1.2.4",
