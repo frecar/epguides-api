@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   eval:
+    if: ${{ github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,7 +52,7 @@ jobs:
 
   comment:
     needs: eval
-    if: ${{ always() && github.event_name == 'pull_request' }}
+    if: ${{ github.actor != 'dependabot[bot]' && (always() && github.event_name == 'pull_request') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
