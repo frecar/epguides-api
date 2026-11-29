@@ -285,3 +285,15 @@ def test_effective_resolved_config_is_off():
     assert resolved["database_query_data"] is False
     assert resolved["user_info"] is False
     assert resolved["http_bodies"] == []
+
+
+def test_event_scrub_redacts_url_credentials_in_strings():
+    event = {
+        "message": "failed https://user:pw@example.org/x?token=abc123",
+        "request": {"url": "https://example.org/y?api_key=zzz"},
+        "extra": {"urls": ["https://a:b@h/"]},
+    }
+    scrubbed = observability.scrub_event_recursive(event, {})
+    dumped = json.dumps(scrubbed)
+    for secret in ("user:pw", "abc123", "zzz", "a:b"):
+        assert secret not in dumped

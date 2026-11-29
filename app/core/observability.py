@@ -64,11 +64,16 @@ def _scrub_in_place(node: Any) -> None:
         for key in list(node):
             if isinstance(key, str) and key.lower() in SENSITIVE_KEYS:
                 node[key] = FILTERED
+            elif isinstance(node[key], str):
+                node[key] = scrub_url_credentials(node[key])
             else:
                 _scrub_in_place(node[key])
     elif isinstance(node, list):
-        for item in node:
-            _scrub_in_place(item)
+        for index, item in enumerate(node):
+            if isinstance(item, str):
+                node[index] = scrub_url_credentials(item)
+            else:
+                _scrub_in_place(item)
 
 
 _URL_USERINFO = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@")
