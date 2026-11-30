@@ -11,11 +11,11 @@ keywords = ["tv", "shows", "api", "epguides", "fastapi"]
 dependencies = [
     "fastapi==0.165.0",
     "uvicorn[standard]==0.54.0",
-    "redis==8.1.0",
+    "redis==8.2.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
     "python-multipart==0.0.34",
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     "python-dateutil==3.0.0",
     "prometheus-client==0.26.0",
     "sentry-sdk>=3.0.1,<4",
