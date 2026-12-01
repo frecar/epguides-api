@@ -266,7 +266,7 @@ def test_data_collection_has_every_category_off():
 
 def test_breadcrumb_scrub_redacts_url_credentials():
     crumb = {
-        "message": "GET https://user:pw@example.org/x?token=abc123&q=1",
+        "message": "GET https://user:pw@example.org/x?token=abc123&q=1",  # pragma: allowlist secret
         "data": {"url": "https://example.org/y?api_key=zzz", "nested": ["https://a:b@h/"]},
     }
     result = observability.scrub_breadcrumb(crumb, {})
@@ -289,7 +289,7 @@ def test_effective_resolved_config_is_off():
 
 def test_event_scrub_redacts_url_credentials_in_strings():
     event = {
-        "message": "failed https://user:pw@example.org/x?token=abc123",
+        "message": "failed https://user:pw@example.org/x?token=abc123",  # pragma: allowlist secret
         "request": {"url": "https://example.org/y?api_key=zzz"},
         "extra": {"urls": ["https://a:b@h/"]},
     }
