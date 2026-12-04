@@ -53,7 +53,7 @@ COPY --chown=appuser:appgroup . .
 
 USER appuser
 
-RUN --network=none python -E -c "from epguides_api.main import app; assert app is not None"
+RUN --network=none python -E -c "from epguides_api.main import app; assert callable(app) and app.routes"
 
 EXPOSE 3000
 
