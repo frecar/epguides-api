@@ -57,6 +57,8 @@ RUN mkdir -p /app/app \
 
 USER appuser
 
+RUN --network=none python -E -c "from app.main import app as existing; from epguides_api.main import app; assert existing is app"
+
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \

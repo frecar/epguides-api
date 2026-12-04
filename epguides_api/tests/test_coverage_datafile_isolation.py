@@ -23,6 +23,7 @@ These tests pin two invariants:
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -102,9 +103,10 @@ def test_pre_commit_coverage_hook_isolates_coverage_file_per_run() -> None:
     assert "COVERAGE_FILE=" in entry and "mktemp" in entry, (
         "the tests-coverage pre-commit hook must isolate COVERAGE_FILE to a fresh temp dir — epguides-api#414"
     )
-    assert "--cov=epguides_api" in entry and "--cov-fail-under=95" in entry, (
-        "the isolation fix must not drop the existing coverage flags"
-    )
+    config = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    coverage_sources = config["tool"]["coverage"]["run"]["source"]
+    assert all(f"--cov={source}" in entry for source in coverage_sources)
+    assert "--cov-fail-under=95" in entry, "the isolation fix must not drop the existing coverage flags"
 
 
 def _fake_config(*, cov_active: bool) -> SimpleNamespace:
