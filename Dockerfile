@@ -51,13 +51,9 @@ COPY --from=builder /build/.venv /build/.venv
 
 COPY --chown=appuser:appgroup . .
 
-RUN mkdir -p /app/app \
-    && touch /app/app/__init__.py \
-    && printf '%s\n' 'from epguides_api.main import app' > /app/app/main.py
-
 USER appuser
 
-RUN --network=none python -E -c "from app.main import app as existing; from epguides_api.main import app; assert existing is app"
+RUN --network=none python -E -c "from epguides_api.main import app; assert app is not None"
 
 EXPOSE 3000
 
