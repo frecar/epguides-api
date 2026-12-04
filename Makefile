@@ -87,7 +87,7 @@ setup:
 	@echo "Setup complete. Run: make up"
 
 run:
-	$(RUN) uvicorn app.main:app --reload --port 3000
+	$(RUN) uvicorn epguides_api.main:app --reload --port 3000
 
 up:
 	docker compose up -d
@@ -124,31 +124,31 @@ cache-clear:
 
 test:
 	d=$$(mktemp -d); \
-	COVERAGE_FILE="$$d/.coverage" $(RUN) pytest --cov=app --cov-report=term-missing; \
+	COVERAGE_FILE="$$d/.coverage" $(RUN) pytest --cov=epguides_api --cov-report=term-missing; \
 	rc=$$?; rm -rf "$$d"; exit $$rc
 
 format:
-	$(RUN) ruff format app/
+	$(RUN) ruff format epguides_api/
 
 format-check:
-	$(RUN) ruff format --check app/
+	$(RUN) ruff format --check epguides_api/
 
 lint:
-	$(RUN) ruff check app/
+	$(RUN) ruff check epguides_api/
 
 fix:
-	$(RUN) ruff check --fix app/
-	$(RUN) ruff format app/
+	$(RUN) ruff check --fix epguides_api/
+	$(RUN) ruff format epguides_api/
 
 check: format-check lint
 	@echo "All static checks passed"
 
 typecheck:
-	$(RUN) mypy app/ --config-file pyproject.toml --exclude 'app/tests/'
+	$(RUN) mypy epguides_api/ --config-file pyproject.toml --exclude 'epguides_api/tests/'
 
 coverage:
 	d=$$(mktemp -d); \
-	COVERAGE_FILE="$$d/.coverage" $(RUN) pytest --cov=app --cov-report=term-missing --cov-report=html; \
+	COVERAGE_FILE="$$d/.coverage" $(RUN) pytest --cov=epguides_api --cov-report=term-missing --cov-report=html; \
 	rc=$$?; rm -rf "$$d"; exit $$rc
 	@echo "HTML report: htmlcov/index.html"
 

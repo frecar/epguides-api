@@ -83,10 +83,10 @@ jobs:
         run: uv sync --frozen --only-dev
 
       - name: Run ruff check
-        run: uv run ruff check app/
+        run: uv run ruff check epguides_api/
 
       - name: Run ruff format check
-        run: uv run ruff format --check app/
+        run: uv run ruff format --check epguides_api/
 
       - name: Configured LLM endpoint check
         run: python3 scripts/check_no_external_llm.py
@@ -123,7 +123,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Run mypy
-        run: uv run mypy app/ --config-file pyproject.toml --exclude 'app/tests/'
+        run: uv run mypy epguides_api/ --config-file pyproject.toml --exclude 'epguides_api/tests/'
 
   test:
     name: Test
@@ -154,7 +154,7 @@ jobs:
           prune-cache: true
       - run: uv sync --frozen
       - name: Run the suite
-        run: uv run pytest app/tests -n auto --dist=worksteal --cov=app --cov-fail-under=95 --cov-report=term-missing -q
+        run: uv run pytest epguides_api/tests -n auto --dist=worksteal --cov=epguides_api --cov-fail-under=95 --cov-report=term-missing -q
 
   # ===== BEGIN managed-public-ci-template: ci-trivy-buildx — DO NOT HAND-EDIT =====
   trivy-fs:

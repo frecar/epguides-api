@@ -51,11 +51,17 @@ COPY --from=builder /build/.venv /build/.venv
 
 COPY --chown=appuser:appgroup . .
 
+RUN mkdir -p /app/app \
+    && touch /app/app/__init__.py \
+    && printf '%s\n' 'from epguides_api.main import app' > /app/app/main.py
+
 USER appuser
+
+RUN --network=none python -E -c "from app.main import app as existing; from epguides_api.main import app; assert existing is app"
 
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
     CMD ["python", "healthcheck.py"]
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3000"]
+CMD ["uvicorn", "epguides_api.main:app", "--host", "0.0.0.0", "--port", "3000"]

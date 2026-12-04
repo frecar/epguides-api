@@ -3,7 +3,7 @@ name: EPGuides API LLM evals
 on:
   pull_request:
     paths:
-      - "app/services/llm_service.py"
+      - "epguides_api/services/llm_service.py"
       - "evals/**"
       - "evalkit/**"
   workflow_dispatch: {}

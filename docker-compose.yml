@@ -6,11 +6,11 @@ services:
       args:
         OS_SECURITY_EPOCH: "${OS_SECURITY_EPOCH:-dev}"
     command: >
-      uvicorn app.main:app
+      uvicorn epguides_api.main:app
       --host 0.0.0.0
       --port 3000
       --reload
-      --reload-dir /app/app
+      --reload-dir /app/epguides_api
       --log-level debug
     ports:
       - "3000:3000"
