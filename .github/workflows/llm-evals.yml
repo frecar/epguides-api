@@ -1,4 +1,4 @@
-name: LLM evals
+name: EPGuides API LLM evals
 
 on:
   pull_request:
