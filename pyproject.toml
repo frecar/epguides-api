@@ -45,7 +45,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["app", "evalkit"]
+packages = ["epguides_api", "evalkit"]
 
 [tool.ruff]
 line-length = 120
@@ -75,7 +75,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
-"app/tests/*" = ["S101", "DTZ"]
+"epguides_api/tests/*" = ["S101", "DTZ"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -83,15 +83,15 @@ indent-style = "space"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["app/tests"]
+testpaths = ["epguides_api/tests"]
 addopts = "-q --tb=short"
 pythonpath = ["."]
 tmp_path_retention_count = 1
 
 [tool.coverage.run]
-source = ["app"]
+source = ["epguides_api"]
 relative_files = true
-omit = ["app/tests/*", "app/__init__.py", "app/*/__init__.py"]
+omit = ["epguides_api/tests/*", "epguides_api/__init__.py", "epguides_api/*/__init__.py"]
 
 [tool.coverage.report]
 exclude_lines = [
@@ -128,6 +128,6 @@ show_error_codes = true
 enable_error_code = ["ignore-without-code", "redundant-cast", "truthy-bool"]
 
 [[tool.mypy.overrides]]
-module = "app.tests.*"
+module = "epguides_api.tests.*"
 disallow_untyped_defs = false
 disable_error_code = ["arg-type", "no-untyped-def"]

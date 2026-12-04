@@ -53,7 +53,7 @@ repos:
         name: Run tests (95% coverage floor)
         entry: >-
           bash -c 'd=$(mktemp -d);
-          COVERAGE_FILE="$d/.coverage" uv run pytest --cov=app --cov-fail-under=95 -q;
+          COVERAGE_FILE="$d/.coverage" uv run pytest --cov=epguides_api --cov-fail-under=95 -q;
           rc=$?; rm -rf "$d"; exit $rc'
         language: system
         pass_filenames: false

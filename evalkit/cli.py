@@ -78,7 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
                 "evalkit run --capability review --markdown /tmp/eval.md --advisory",
                 "evalkit baseline --capability review",
                 "evalkit harvest --capability review --window-days 28",
-                "evalkit ci-template --path 'app/services/llm_service.py' --path 'evals/**'",
+                "evalkit ci-template --path 'epguides_api/services/llm_service.py' --path 'evals/**'",
                 "evalkit nightly --repo owner/name --prom /tmp/llm_eval.prom --publish",
             )
         ),

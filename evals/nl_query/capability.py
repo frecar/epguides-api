@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from app.services import llm_service
+from epguides_api.services import llm_service
 from evalkit import Case, set_overlap
 
 SHOWS: dict[str, list[dict[str, Any]]] = json.loads((Path(__file__).parent / "episodes.json").read_text("utf-8"))

@@ -13,7 +13,7 @@ provides an MCP server for AI assistants.
 ## Architecture
 
 ```
-app/
+epguides_api/
 ├── api/endpoints/       # REST routes
 │   ├── shows.py         # /shows/* endpoints
 │   └── mcp.py           # /mcp JSON-RPC endpoint
@@ -61,10 +61,10 @@ This repo defines and adheres to a Python-service quality baseline:
 - **Lint + format:** `ruff` (target `py314`, matching the committed `.python-version` and `requires-python = ">=3.14"`).
 - **Type-check:** `mypy` with `check_untyped_defs` + `warn_unused_ignores` + `strict_optional` floor; strict mode opt-in per module.
 - **Tests:** `pytest` + `pytest-cov`; the coverage gate is `fail_under` in `pyproject.toml`.
-- **API contract gate:** `app/tests/test_api_contract.py` (driven by the `app/contract_engine.py` engine + the `app/contract.py` `MUST_COVER` registry) is a per-PR regression gate over the *published OpenAPI contract*. The engine is a deliberate vendored copy of the shared internal OpenAPI contract engine (this public repo cannot take a private dependency — same standing exception as the vendored `scripts/compute_xdist_workers.py`); keep it in sync by hand, do not replace it with a private-repo dependency. It boots the app in-process (FastAPI `TestClient`, no network) and asserts every anonymous, no-required-param GET route (`/shows/`, `/health`, `/health/ready`, `/health/llm`, `/health/cache`) still returns `200` with a body that validates against its **declared** OpenAPI `200` response schema. A route that starts `500`ing, serves a non-JSON error stub, drifts its response shape, or disappears from the schema (the `MUST_COVER` floor in `app/contract.py`) fails the test — and so the PR — before merge. The contract definition (anonymous-GET eligibility filter + `MUST_COVER` floor + declared-200-schema validation) is the single source of truth: the same engine shape can be pointed at the deployed `/openapi.json` for an out-of-band post-deploy probe, so the pre-merge gate and any deployed check cannot disagree on "the contract". Add a new public anonymous GET route → add it to `MUST_COVER`.
+- **API contract gate:** `epguides_api/tests/test_api_contract.py` (driven by the `epguides_api/contract_engine.py` engine + the `epguides_api/contract.py` `MUST_COVER` registry) is a per-PR regression gate over the *published OpenAPI contract*. The engine is a deliberate vendored copy of the shared internal OpenAPI contract engine (this public repo cannot take a private dependency — same standing exception as the vendored `scripts/compute_xdist_workers.py`); keep it in sync by hand, do not replace it with a private-repo dependency. It boots the app in-process (FastAPI `TestClient`, no network) and asserts every anonymous, no-required-param GET route (`/shows/`, `/health`, `/health/ready`, `/health/llm`, `/health/cache`) still returns `200` with a body that validates against its **declared** OpenAPI `200` response schema. A route that starts `500`ing, serves a non-JSON error stub, drifts its response shape, or disappears from the schema (the `MUST_COVER` floor in `epguides_api/contract.py`) fails the test — and so the PR — before merge. The contract definition (anonymous-GET eligibility filter + `MUST_COVER` floor + declared-200-schema validation) is the single source of truth: the same engine shape can be pointed at the deployed `/openapi.json` for an out-of-band post-deploy probe, so the pre-merge gate and any deployed check cannot disagree on "the contract". Add a new public anonymous GET route → add it to `MUST_COVER`.
 - **Security:** CVE coverage is layered in CI — `pip-audit --strict --require-hashes` against the exported (hashed) transitive dependency set, plus a Trivy filesystem scan (reads `uv.lock`) and a Trivy image scan of the built runtime. CRITICAL findings gate the merge; HIGH surface as annotations. Unfixable findings with no upstream patch are suppressed via `.trivyignore` / `ignore-unfixed` with a tracking trail — never silenced silently.
 - **Public surface:** `scripts/check-no-internal-refs.sh` runs in pre-commit and CI. Keep source, docs, and examples standalone; use runtime configuration for private deployment values.
-- **Error tracking:** `app.core.observability` initialises `sentry-sdk[fastapi]` only when `SENTRY_DSN` env var is set; traces and profiles default to `0.0` unless configured.
+- **Error tracking:** `epguides_api.core.observability` initialises `sentry-sdk[fastapi]` only when `SENTRY_DSN` env var is set; traces and profiles default to `0.0` unless configured.
 - **Observability:** `/metrics` endpoint exposes Prometheus exposition format (cache hits/misses by type, upstream request totals by source/outcome, upstream latency histogram, per-source ingest-freshness heartbeat). `/health` (cheap liveness), `/health/ready` (deep readiness — Redis round-trip + upstream freshness, structured `status` field, `503` when data is silently stale), `/health/llm`, `/health/cache` return structured JSON.
 - **Docker hardening:** multi-stage build (compile in builder, ship runtime only), non-root user (UID 1000), `no-new-privileges`, healthcheck, log rotation, pinned `python:3.14-slim` base, pinned `ghcr.io/astral-sh/uv:0.11.3` for the uv binary.
 - **Backup tier:** **N/A.** All persistent state is in upstream APIs (epguides.com, TVMaze); cache is Redis-resident and ephemeral. No DB to back up. Documented as a baseline-contract row even when the answer is "nothing to do here."
@@ -86,7 +86,7 @@ make clean         # Remove cache files
 
 Run single test:
 ```bash
-pytest app/tests/test_endpoints.py::test_function -v
+pytest epguides_api/tests/test_endpoints.py::test_function -v
 ```
 
 ## REST ↔ MCP coverage matrix
@@ -109,7 +109,7 @@ Last verified 2026-05-10 (#197).
 
 - Tools always return JSON text content via `content: [{type: "text", text: ...}]` per the MCP spec; clients deserialize.
 - `nlq` falls back to all matching episodes when the LLM is unavailable, matching REST behavior.
-- Tool input schemas live in `app/mcp/server.py` `_TOOLS`. CI parity test: every REST endpoint adds a comment naming the corresponding MCP tool (or a deliberate-difference rationale).
+- Tool input schemas live in `epguides_api/mcp/server.py` `_TOOLS`. CI parity test: every REST endpoint adds a comment naming the corresponding MCP tool (or a deliberate-difference rationale).
 
 ## Code Patterns
 
@@ -120,7 +120,7 @@ Last verified 2026-05-10 (#197).
 async def get_show(show_id: str) -> ShowSchema | None: ...
 ```
 
-TTL constants (`app/core/cache.py`):
+TTL constants (`epguides_api/core/cache.py`):
 - `TTL_7_DAYS` - Ongoing shows, seasons, episodes
 - `TTL_30_DAYS` - Show list, indexes
 - `TTL_1_YEAR` - Finished shows (`show.end_date is not None`) — promoted automatically by `_get_show_ttl()` / `_get_episodes_ttl()`
@@ -180,8 +180,8 @@ results = await asyncio.gather(
 
 Mock patterns:
 ```python
-@patch("app.core.cache.cache_get", return_value=None)  # Cache miss
-@patch("app.services.show_service.get_show")           # Service layer
+@patch("epguides_api.core.cache.cache_get", return_value=None)  # Cache miss
+@patch("epguides_api.services.show_service.get_show")           # Service layer
 ```
 
 Performance tests: < 50ms hard limit, < 20ms target.
