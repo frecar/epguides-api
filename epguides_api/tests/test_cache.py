@@ -4,12 +4,21 @@ Unit tests for cache module.
 Tests Redis cache operations, decorators, and helpers.
 """
 
+import asyncio
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import RedisError
 
 from epguides_api.core import cache
+
+
+@pytest.fixture(autouse=True)
+def isolate_upstream_freshness(monkeypatch):
+    monkeypatch.setattr(cache, "_upstream_last_success", {})
 
 
 @pytest.mark.asyncio
@@ -602,8 +611,9 @@ async def test_mark_upstream_success_writes_timestamp():
     with patch.object(cache, "get_redis", return_value=mock_redis):
         await cache.mark_upstream_success("epguides")
 
-    mock_redis.set.assert_called_once()
-    key, value = mock_redis.set.call_args[0]
+    mock_redis.eval.assert_awaited_once()
+    _, key_count, key, value = mock_redis.eval.call_args.args
+    assert key_count == 1
     assert key == "health:upstream_last_success:epguides"
     assert float(value) > 0
 
@@ -616,6 +626,8 @@ async def test_mark_upstream_success_swallows_redis_error(caplog):
     with patch.object(cache, "get_redis", side_effect=RedisConnectionError("redis down")):
         with caplog.at_level(logging.WARNING, logger="epguides_api.core.cache"):
             await cache.mark_upstream_success("epguides")
+            assert await cache.get_upstream_last_success("epguides") is not None
+            assert await cache.get_upstream_last_success("tvmaze") is None
     assert "Failed to record upstream success" in caplog.text
 
 
@@ -645,12 +657,13 @@ async def test_get_upstream_last_success_absent_returns_none():
 
 
 @pytest.mark.asyncio
-async def test_get_upstream_last_success_malformed_returns_none(caplog):
+@pytest.mark.parametrize("stored", ["not-a-number", "nan", "inf", "-inf", "-1", "0", "9999999999"])
+async def test_get_upstream_last_success_malformed_returns_none(stored, caplog):
     """A corrupted (non-numeric) stored value is treated as absent, not raised."""
     import logging
 
     mock_redis = AsyncMock()
-    mock_redis.get.return_value = "not-a-number"
+    mock_redis.get.return_value = stored
 
     with patch.object(cache, "get_redis", return_value=mock_redis):
         with caplog.at_level(logging.WARNING, logger="epguides_api.core.cache"):
@@ -671,6 +684,60 @@ async def test_get_upstream_last_success_redis_error_returns_none(caplog):
 
     assert result is None
     assert "Failed to read upstream success" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_out_of_order_shared_read_keeps_newer_local_timestamp(monkeypatch):
+    redis = AsyncMock()
+    older_read_started = asyncio.Event()
+    finish_older_read = asyncio.Event()
+    recent = time.time() - 10
+
+    async def older_read(key):
+        older_read_started.set()
+        await finish_older_read.wait()
+        return str(recent - 30)
+
+    redis.get.side_effect = older_read
+    monkeypatch.setattr(cache, "get_redis", AsyncMock(return_value=redis))
+    delayed = asyncio.create_task(cache.get_upstream_last_success("epguides"))
+    async with asyncio.timeout(5):
+        await older_read_started.wait()
+        redis.get.side_effect = None
+        redis.get.return_value = str(recent)
+        assert await cache.get_upstream_last_success("epguides") == recent
+        finish_older_read.set()
+        assert await delayed == recent
+
+    redis.get.return_value = None
+    assert await cache.get_upstream_last_success("epguides") == recent
+    redis.get.side_effect = RedisConnectionError("redis down")
+    assert await cache.get_upstream_last_success("epguides") == recent
+
+
+@pytest.mark.asyncio
+async def test_shared_success_write_does_not_replace_a_newer_redis_timestamp():
+    redis = await cache.get_redis()
+    try:
+        await redis.ping()
+    except RedisError:
+        pytest.skip("Redis is unavailable")
+
+    source = str(uuid4())
+    key = cache._UPSTREAM_LAST_SUCCESS_KEY.format(source=source)
+    now = time.time()
+    try:
+        await redis.set(key, str(now - 15), ex=30)
+        with patch.object(cache, "time") as clock:
+            clock.time.return_value = now - 30
+            await cache.mark_upstream_success(source)
+        assert float(await redis.get(key)) == now - 15
+
+        await redis.set(key, str(now + 3600), ex=30)
+        await cache.mark_upstream_success(source)
+        assert now <= float(await redis.get(key)) <= time.time()
+    finally:
+        await redis.delete(key)
 
 
 @pytest.mark.asyncio
