@@ -11,6 +11,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Coroutine
 from functools import wraps
+from threading import Lock
 from typing import Any, ParamSpec, TypeVar, cast
 
 import orjson
@@ -34,6 +35,16 @@ _CACHE_AGE_LOCK_TTL = 260
 _SCAN_PREFIXES = ("show", "episodes", "seasons", "search", "shows")
 
 _UPSTREAM_LAST_SUCCESS_KEY = "health:upstream_last_success:{source}"
+_WRITE_LATEST_UPSTREAM_SUCCESS = """
+local previous = tonumber(redis.call('GET', KEYS[1]))
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) + tonumber(clock[2]) / 1000000
+if not previous or not (previous > 0 and previous <= now) or tonumber(ARGV[1]) > previous then
+    redis.call('SET', KEYS[1], ARGV[1])
+end
+"""
+_upstream_last_success: dict[str, float] = {}
+_upstream_last_success_lock = Lock()
 
 _READINESS_PROBE_KEY = "health:readiness_probe"
 _READINESS_PROBE_TTL = 10
@@ -192,44 +203,40 @@ async def cache_exists(key: str) -> bool:
         return False
 
 
-async def mark_upstream_success(source: str) -> None:
-    """Record the current time as the last successful fetch for `source`.
+def _remember_upstream_success(source: str, timestamp: float) -> float:
+    with _upstream_last_success_lock:
+        latest = max(timestamp, _upstream_last_success.get(source, timestamp))
+        _upstream_last_success[source] = latest
+        return latest
 
-    Writes the unix timestamp to a shared Redis key so the /health/ready
-    readiness probe can compute upstream freshness across all uvicorn workers.
-    Fails silently — a Redis write error here must never break the request
-    that triggered the successful upstream fetch; the worst case is the
-    readiness probe sees an older-than-reality timestamp, which the probe's
-    own Redis sub-check already surfaces as degraded.
-    """
+
+async def mark_upstream_success(source: str) -> None:
+    """Record success in this worker before publishing it to Redis."""
+    timestamp = _remember_upstream_success(source, time.time())
     try:
         redis = await get_redis()
         key = _UPSTREAM_LAST_SUCCESS_KEY.format(source=source)
-        await redis.set(key, str(time.time()))
+        await redis.eval(_WRITE_LATEST_UPSTREAM_SUCCESS, 1, key, str(timestamp))
     except RedisError as e:
         logger.warning("Failed to record upstream success for %s: %s", source, e)
 
 
 async def get_upstream_last_success(source: str) -> float | None:
-    """Return the unix timestamp of the last successful fetch for `source`.
-
-    Returns None when no success has been recorded yet (cold start) or on any
-    Redis read error. A malformed stored value is treated as absent rather
-    than raising, so a corrupted key never breaks the readiness probe.
-    """
+    """Return the latest success this worker observed directly or learned from Redis."""
     try:
         redis = await get_redis()
         key = _UPSTREAM_LAST_SUCCESS_KEY.format(source=source)
         raw = cast("str | None", await redis.get(key))
-        if raw is None:
-            return None
-        return float(raw)
+        if raw is not None:
+            timestamp = float(raw)
+            if 0 < timestamp <= time.time():
+                return _remember_upstream_success(source, timestamp)
+            logger.warning("Malformed upstream-success timestamp for %s", source)
     except ValueError, TypeError:
         logger.warning("Malformed upstream-success timestamp for %s", source)
-        return None
     except RedisError as e:
         logger.warning("Failed to read upstream success for %s: %s", source, e)
-        return None
+    return _upstream_last_success.get(source)
 
 
 async def probe_redis_round_trip() -> tuple[bool, float | None]:

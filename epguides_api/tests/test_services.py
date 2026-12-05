@@ -17,6 +17,11 @@ from epguides_api.services import epguides, show_service
 pytestmark = pytest.mark.usefixtures("uncached_service_results")
 
 
+@pytest.fixture
+def cold_search_catalogue(monkeypatch):
+    monkeypatch.setattr(show_service, "_search_catalogue", None)
+
+
 def test_get_version_from_version_file():
     """Test get_version reads from VERSION file when it exists."""
     result = get_version()
@@ -118,6 +123,7 @@ async def test_get_all_shows(mock_get_metadata, mock_cache_get, mock_cache_set):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("cold_search_catalogue")
 @patch("epguides_api.services.show_service.cache_set")
 @patch("epguides_api.services.show_service.cache_get", return_value=None)
 @patch("epguides_api.services.epguides.get_all_shows_metadata")
@@ -391,6 +397,7 @@ def test_parse_date_string_edge_cases():
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("cold_search_catalogue")
 @patch("epguides_api.services.show_service.cache_set")
 @patch("epguides_api.services.show_service.cache_get", return_value=None)
 @patch("epguides_api.services.epguides.get_all_shows_metadata")
@@ -412,6 +419,7 @@ async def test_search_shows_case_insensitive(mock_get_metadata, mock_cache_get, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("cold_search_catalogue")
 @patch("epguides_api.services.show_service.cache_set")
 @patch("epguides_api.services.show_service.cache_get", return_value=None)
 @patch("epguides_api.services.epguides.get_all_shows_metadata")

@@ -4,13 +4,19 @@ Tests for main application module.
 Tests lifespan, exception handlers, and health endpoints.
 """
 
+import time
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
 
+from epguides_api.core import cache
+from epguides_api.core.config import settings
 from epguides_api.exceptions import EpguidesAPIException, ExternalServiceError, UpstreamSource
 from epguides_api.main import app
+from epguides_api.services import epguides
 
 client = TestClient(app)
 
@@ -332,6 +338,46 @@ def test_validation_error_returns_errors_list():
     assert "errors" in data
     assert isinstance(data["errors"], list)
     assert len(data["errors"]) > 0
+
+
+@pytest.mark.asyncio
+async def test_readiness_tracks_real_cold_episode_fetch_when_redis_is_down(async_client, monkeypatch):
+    monkeypatch.setattr(cache, "_upstream_last_success", {})
+    monkeypatch.setattr(cache, "get_redis", AsyncMock(side_effect=RedisConnectionError("redis down")))
+    monkeypatch.setattr(settings, "UPSTREAM_FRESHNESS_COLD_START_GRACE_SECONDS", 0)
+    monkeypatch.setattr("epguides_api.services.show_service._get_show_runtime", AsyncMock(return_value=None))
+
+    def upstream(request):
+        if request.url.path == "/fixture-show":
+            return httpx.Response(200, text='<a href="exportToCSV.asp?rage=123">Export</a>')
+        assert request.url.path == "/common/exportToCSV.asp"
+        return httpx.Response(200, text="1,1,1,,2022-02-18,Fixture Pilot\n")
+
+    await cache.mark_upstream_success("tvmaze")
+    missing = await async_client.get("/health/ready")
+    assert missing.status_code == 503
+    assert missing.json()["checks"]["upstream"]["status"] == "stale"
+
+    client_class = httpx.AsyncClient
+    transport = httpx.MockTransport(upstream)
+    with patch.object(
+        epguides.httpx, "AsyncClient", side_effect=lambda **args: client_class(transport=transport, **args)
+    ):
+        episodes = await async_client.get("/shows/fixture-show/episodes?season=1")
+    assert episodes.status_code == 200
+    assert [episode["title"] for episode in episodes.json()] == ["Fixture Pilot"]
+
+    fresh = await async_client.get("/health/ready")
+    assert fresh.status_code == 200
+    assert fresh.json()["status"] == "degraded"
+    assert fresh.json()["checks"]["redis"]["status"] == "unavailable"
+    assert fresh.json()["checks"]["upstream"]["status"] == "ok"
+
+    with patch("epguides_api.main.time") as clock:
+        clock.time.return_value = time.time() + settings.UPSTREAM_STALENESS_HOURS * 3600 + 1
+        stale = await async_client.get("/health/ready")
+    assert stale.status_code == 503
+    assert stale.json()["checks"]["upstream"]["status"] == "stale"
 
 
 @pytest.mark.asyncio
