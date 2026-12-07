@@ -3,6 +3,6 @@ mkdocs==1.6.1
 mkdocs-material==9.8.2
 pymdown-extensions>=13.1.2
 # Security floor for MkDocs' transitive dependency (GHSA-65pc-fj4g-8rjx).
-idna>=3.20
+idna>=3.21
 # Security floor for requests/mkdocs transitive dependency (PYSEC-2026-4320 / GHSA-6q48-6c7w-9gw2).
 certifi>=2026.11.20
