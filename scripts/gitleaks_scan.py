@@ -23,6 +23,7 @@ class GitleaksError(ValueError):
     template = "gitleaks scan failed"
 
     def __init__(self, **context: str) -> None:
+        self.values = context
         super().__init__(self.template.format(**context))
 
 
