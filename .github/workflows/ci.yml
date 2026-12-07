@@ -290,7 +290,6 @@ jobs:
           if not isinstance(ids, list) or not ids or any(not isinstance(value, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", value) for value in ids):
               raise SystemExit("missing or invalid production image receipt")
           PYTHON
-  # ===== END managed-public-ci-template: ci-trivy-buildx =====
 
   gitleaks:
     runs-on: ubuntu-latest
@@ -329,26 +328,8 @@ jobs:
           rm -rf "${tmp}"
 
       - name: Scan PR diff for secrets
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          GH_EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          common=(--config .gitleaks.toml --redact --no-banner --verbose)
-          if [ "${GH_EVENT}" = "pull_request" ]; then
-            echo "Scanning PR range ${PR_BASE_SHA}..${PR_HEAD_SHA}"
-            gitleaks git "${common[@]}" --log-opts="${PR_BASE_SHA}..${PR_HEAD_SHA}"
-          elif [ "${GH_EVENT}" = "push" ] && [ -n "${PUSH_BEFORE}" ] \
-               && [ "${PUSH_BEFORE}" != "0000000000000000000000000000000000000000" ] \
-               && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
-            echo "Scanning push range ${PUSH_BEFORE}..${GITHUB_SHA}"
-            gitleaks git "${common[@]}" --log-opts="${PUSH_BEFORE}..${GITHUB_SHA}"
-          else
-            echo "No usable base commit (new branch / first push); scanning working tree"
-            gitleaks dir . "${common[@]}"
-          fi
+        run: python3 scripts/gitleaks_scan.py
+  # ===== END managed-public-ci-template: ci-trivy-buildx =====
 
   ci-gate:
     if: always()
