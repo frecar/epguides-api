@@ -39,6 +39,7 @@ _EPGUIDES = UpstreamMetricSource.EPGUIDES
 _TVMAZE = UpstreamMetricSource.TVMAZE
 _PAYLOAD_ERRORS: tuple[type[Exception], ...] = (ValueError, TypeError, AttributeError, KeyError)
 CATALOGUE_REQUIRED_COLUMNS = ("title", "directory")
+MAX_CATALOGUE_RESPONSE_BYTES = 4 * 1024 * 1024
 _HEADER_PREVIEW_COLUMNS = 10
 _HEADER_PREVIEW_CHARS = 40
 
@@ -54,6 +55,7 @@ def _upstream_log_fields(
 
 
 _DEFAULT_HEADERS = {
+    "Accept-Encoding": "identity",
     "User-Agent": "Mozilla/5.0 (compatible; EpguidesBot/1.0; +https://epguides.frecar.no)",
 }
 
@@ -116,6 +118,57 @@ async def _require_catalogue_https(request: httpx.Request) -> None:
         raise InsecureCatalogueRequest(request)
 
 
+class CatalogueResponseRejected(httpx.RequestError):
+    pass
+
+
+class UnsupportedCatalogueEncoding(CatalogueResponseRejected):
+    def __init__(self, response: httpx.Response, encoding: str) -> None:
+        super().__init__(
+            f"expected an uncompressed epguides response, got Content-Encoding {encoding[:80]!r}",
+            request=response.request,
+        )
+
+
+class CatalogueBodyTooLarge(CatalogueResponseRejected):
+    def __init__(self, response: httpx.Response) -> None:
+        super().__init__(
+            f"epguides response exceeds the {MAX_CATALOGUE_RESPONSE_BYTES}-byte limit",
+            request=response.request,
+        )
+
+
+class CatalogueRedirectLimitExceeded(CatalogueResponseRejected):
+    def __init__(self, request: httpx.Request, max_redirects: int) -> None:
+        super().__init__(f"epguides response exceeded the {max_redirects}-redirect limit", request=request)
+
+
+async def _read_catalogue_response(response: httpx.Response) -> httpx.Response:
+    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if encoding != "identity":
+        raise UnsupportedCatalogueEncoding(response, encoding)
+    body = bytearray()
+    async for chunk in response.aiter_raw():
+        if len(body) + len(chunk) > MAX_CATALOGUE_RESPONSE_BYTES:
+            raise CatalogueBodyTooLarge(response)
+        body.extend(chunk)
+    return httpx.Response(response.status_code, headers=response.headers, content=bytes(body), request=response.request)
+
+
+async def _get_catalogue_response(client: httpx.AsyncClient, url: str) -> httpx.Response:
+    request = client.build_request("GET", url)
+    for _ in range(client.max_redirects + 1):
+        response = await client.send(request, stream=True, follow_redirects=False)
+        try:
+            if response.next_request is None:
+                response.raise_for_status()
+                return await _read_catalogue_response(response)
+            request = response.next_request
+        finally:
+            await response.aclose()
+    raise CatalogueRedirectLimitExceeded(request, client.max_redirects)
+
+
 async def _fetch_url(url: str) -> httpx.Response | None:
     """
     Fetch URL with standard timeout and error handling.
@@ -126,13 +179,11 @@ async def _fetch_url(url: str) -> httpx.Response | None:
     start = time.monotonic()
     try:
         async with httpx.AsyncClient(
-            follow_redirects=True,
             timeout=settings.HTTP_TIMEOUT_SECONDS,
             headers=_DEFAULT_HEADERS,
             event_hooks={"request": [_require_catalogue_https]},
         ) as client:
-            response = await client.get(url)
-            response.raise_for_status()
+            response = await _get_catalogue_response(client, url)
             observe_upstream_response_age(_EPGUIDES, time.monotonic() - start)
             record_upstream_request(_EPGUIDES, UpstreamOutcome.SUCCESS)
             await mark_upstream_success(_EPGUIDES)
@@ -169,6 +220,15 @@ async def _fetch_url(url: str) -> httpx.Response | None:
     except InsecureCatalogueRequest as e:
         logger.warning(
             "Refused insecure epguides.com request while fetching %s: %s",
+            url,
+            e,
+            extra=_upstream_log_fields(UpstreamSource.EPGUIDES, UpstreamOutcome.HTTP_ERROR, url=url),
+        )
+        record_upstream_request(_EPGUIDES, UpstreamOutcome.HTTP_ERROR)
+        return None
+    except CatalogueResponseRejected as e:
+        logger.warning(
+            "Refused epguides.com response while fetching %s: %s",
             url,
             e,
             extra=_upstream_log_fields(UpstreamSource.EPGUIDES, UpstreamOutcome.HTTP_ERROR, url=url),

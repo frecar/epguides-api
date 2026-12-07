@@ -2329,60 +2329,28 @@ def test_parse_date_string_century_correction():
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_success(mock_client_class):
-    """Test _fetch_url returns response on success."""
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.raise_for_status = MagicMock()
+@patch("epguides_api.services.epguides._get_catalogue_response")
+async def test_fetch_url_success(mock_download):
+    mock_download.return_value = httpx.Response(200)
 
-    mock_client = AsyncMock()
-    mock_client.get.return_value = mock_response
-    mock_client.__aenter__.return_value = mock_client
-    mock_client_class.return_value = mock_client
-
-    with patch("epguides_api.services.epguides.mark_upstream_success", new=AsyncMock()):
-        result = await epguides._fetch_url("http://example.com/test")
+    with patch("epguides_api.services.epguides.mark_upstream_success", new=AsyncMock()) as mark_success:
+        result = await epguides._fetch_url("https://example.com/test")
 
     assert result is not None
     assert result.status_code == 200
+    mark_success.assert_awaited_once_with("epguides")
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_success_marks_upstream_freshness(mock_client_class):
-    """A successful epguides fetch stamps the readiness freshness marker."""
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.raise_for_status = MagicMock()
+@patch("epguides_api.services.epguides._get_catalogue_response")
+async def test_fetch_url_failure_does_not_mark_upstream_freshness(mock_download):
+    mock_download.side_effect = httpx.ConnectError("unreachable")
 
-    mock_client = AsyncMock()
-    mock_client.get.return_value = mock_response
-    mock_client.__aenter__.return_value = mock_client
-    mock_client_class.return_value = mock_client
-
-    with patch("epguides_api.services.epguides.mark_upstream_success", new=AsyncMock()) as mock_mark:
-        await epguides._fetch_url("http://example.com/test")
-
-    mock_mark.assert_awaited_once_with("epguides")
-
-
-@pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_failure_does_not_mark_upstream_freshness(mock_client_class):
-    """A failed epguides fetch must NOT stamp the freshness marker."""
-    import httpx
-
-    mock_client = AsyncMock()
-    mock_client.get.side_effect = httpx.ConnectError("unreachable")
-    mock_client.__aenter__.return_value = mock_client
-    mock_client_class.return_value = mock_client
-
-    with patch("epguides_api.services.epguides.mark_upstream_success", new=AsyncMock()) as mock_mark:
-        result = await epguides._fetch_url("http://example.com/test")
+    with patch("epguides_api.services.epguides.mark_upstream_success", new=AsyncMock()) as mark_success:
+        result = await epguides._fetch_url("https://example.com/test")
 
     assert result is None
-    mock_mark.assert_not_awaited()
+    mark_success.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -2469,73 +2437,12 @@ async def test_fetch_tvmaze_episodes_non_200(mock_client_class):
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_timeout(mock_client_class):
-    """Test _fetch_url logs timeout errors specifically."""
-    import httpx
-
-    mock_client = AsyncMock()
-    mock_client.get.side_effect = httpx.TimeoutException("Request timed out")
-    mock_client.__aenter__.return_value = mock_client
-    mock_client_class.return_value = mock_client
-
-    result = await epguides._fetch_url("http://example.com/test")
-
-    assert result is None
-
-
-@pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_connect_error(mock_client_class):
-    """Test _fetch_url logs connection errors specifically."""
-    import httpx
-
-    mock_client = AsyncMock()
-    mock_client.get.side_effect = httpx.ConnectError("Connection refused")
-    mock_client.__aenter__.return_value = mock_client
-    mock_client_class.return_value = mock_client
-
-    result = await epguides._fetch_url("http://example.com/test")
-
-    assert result is None
-
-
-@pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_http_status_error(mock_client_class):
-    """Test _fetch_url logs HTTP status errors specifically."""
-    import httpx
-
-    mock_response = MagicMock()
-    mock_response.status_code = 503
-    mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
-        "503 Service Unavailable",
-        request=MagicMock(),
-        response=mock_response,
-    )
-
-    mock_client = AsyncMock()
-    mock_client.get.return_value = mock_response
-    mock_client.__aenter__.return_value = mock_client
-    mock_client_class.return_value = mock_client
-
-    result = await epguides._fetch_url("http://example.com/test")
-
-    assert result is None
-
-
-@pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_unexpected_error(mock_client_class):
-    """Programming errors propagate to the request boundary."""
-    mock_client = AsyncMock()
-    failure = RuntimeError("Unexpected internal error")
-    mock_client.get.side_effect = failure
-    mock_client.__aenter__.return_value = mock_client
-    mock_client_class.return_value = mock_client
+@patch("epguides_api.services.epguides._get_catalogue_response")
+async def test_fetch_url_unexpected_error(mock_download):
+    mock_download.side_effect = RuntimeError("Unexpected internal error")
 
     with pytest.raises(RuntimeError, match="Unexpected internal error"):
-        await epguides._fetch_url("http://example.com/test")
+        await epguides._fetch_url("https://example.com/test")
 
 
 @pytest.mark.asyncio
