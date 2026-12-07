@@ -372,6 +372,40 @@ _TVMAZE_COLUMNS = {"season": 1, "number": 2, "release_date": 3, "title": 4}
 
 _TVMAZE_API_URL = "https://api.tvmaze.com"
 _TVMAZE_API_HOST = httpx.URL(_TVMAZE_API_URL).host
+MAX_TVMAZE_RESPONSE_BYTES = 4 * 1024 * 1024
+
+
+class TVMazeResponseRejected(httpx.RequestError):
+    def __init__(self, request: httpx.Request, reason: str) -> None:
+        super().__init__(f"TVMaze response rejected: {reason}", request=request)
+
+
+async def _get_tvmaze_response(
+    client: httpx.AsyncClient, url: str, follow_redirects: bool, **kwargs: Any
+) -> httpx.Response:
+    request = client.build_request("GET", url, headers={"Accept-Encoding": "identity"}, **kwargs)
+    for _ in range(client.max_redirects + 1):
+        if request.url.scheme != "https" or request.url.host != _TVMAZE_API_HOST:
+            raise TVMazeResponseRejected(request, f"redirect leaves the API origin: {request.url}")
+        response = await client.send(request, stream=True, follow_redirects=False)
+        try:
+            if follow_redirects and response.next_request is not None:
+                request = response.next_request
+                continue
+            if response.status_code != 200:
+                return response
+            encoding = response.headers.get("content-encoding", "identity").strip().lower()
+            if encoding != "identity":
+                raise TVMazeResponseRejected(request, f"unsupported Content-Encoding {encoding[:80]!r}")
+            body = bytearray()
+            async for chunk in response.aiter_raw():
+                if len(body) + len(chunk) > MAX_TVMAZE_RESPONSE_BYTES:
+                    raise TVMazeResponseRejected(request, f"body exceeds the {MAX_TVMAZE_RESPONSE_BYTES}-byte limit")
+                body.extend(chunk)
+            return httpx.Response(response.status_code, headers=response.headers, content=bytes(body), request=request)
+        finally:
+            await response.aclose()
+    raise TVMazeResponseRejected(request, f"exceeded the {client.max_redirects}-redirect limit")
 
 
 async def _tvmaze_get(url: str, *, follow_redirects: bool = False, **kwargs: Any) -> httpx.Response | None:
@@ -385,21 +419,10 @@ async def _tvmaze_get(url: str, *, follow_redirects: bool = False, **kwargs: Any
     ``/shows/<id>``). A redirect that leaves the TVMaze API host is treated
     as an error rather than trusted.
     """
-    if follow_redirects:
-        kwargs["follow_redirects"] = True
     start = time.monotonic()
     try:
         async with httpx.AsyncClient(timeout=settings.HTTP_TIMEOUT_SECONDS) as client:
-            response = await client.get(url, **kwargs)
-            if follow_redirects and (response.url.scheme != "https" or response.url.host != _TVMAZE_API_HOST):
-                record_upstream_request(_TVMAZE, UpstreamOutcome.HTTP_ERROR)
-                logger.warning(
-                    "TVMaze %s redirected off the API origin to %s; refusing to follow",
-                    url,
-                    response.url,
-                    extra=_upstream_log_fields(UpstreamSource.TVMAZE, UpstreamOutcome.HTTP_ERROR, url=url),
-                )
-                return None
+            response = await _get_tvmaze_response(client, url, follow_redirects, **kwargs)
             if response.status_code != 200:
                 record_upstream_request(_TVMAZE, UpstreamOutcome.HTTP_ERROR)
                 logger.debug(
@@ -423,6 +446,15 @@ async def _tvmaze_get(url: str, *, follow_redirects: bool = False, **kwargs: Any
             extra=_upstream_log_fields(UpstreamSource.TVMAZE, UpstreamOutcome.TIMEOUT, url=url),
         )
         record_upstream_request(_TVMAZE, UpstreamOutcome.TIMEOUT)
+        return None
+    except TVMazeResponseRejected as e:
+        logger.warning(
+            "TVMaze response rejected for %s: %s",
+            url,
+            e,
+            extra=_upstream_log_fields(UpstreamSource.TVMAZE, UpstreamOutcome.HTTP_ERROR, url=url),
+        )
+        record_upstream_request(_TVMAZE, UpstreamOutcome.HTTP_ERROR)
         return None
     except (httpx.RequestError, httpx.InvalidURL) as e:
         logger.warning(

@@ -147,7 +147,7 @@ async def test_tvmaze_timeout_log_names_url(caplog):
 
     with (
         caplog.at_level(logging.WARNING),
-        patch("httpx.AsyncClient", _client_returning(error=httpx.ReadTimeout("slow"))),
+        patch.object(epguides, "_get_tvmaze_response", side_effect=httpx.ReadTimeout("slow")),
     ):
         assert await epguides._tvmaze_get(url) is None
 
@@ -166,7 +166,7 @@ async def test_tvmaze_transport_failure_names_exception_type(caplog):
 
     with (
         caplog.at_level(logging.WARNING),
-        patch("httpx.AsyncClient", _client_returning(error=httpx.ConnectError("refused"))),
+        patch.object(epguides, "_get_tvmaze_response", side_effect=httpx.ConnectError("refused")),
     ):
         assert await epguides._tvmaze_get(url) is None
 
@@ -178,14 +178,23 @@ async def test_tvmaze_transport_failure_names_exception_type(caplog):
 @pytest.mark.asyncio
 async def test_tvmaze_off_origin_redirect_is_refused_with_target(caplog):
     url = "https://api.tvmaze.com/lookup/shows"
-    response = MagicMock()
-    response.url = httpx.URL("https://evil.example/shows/1")
 
-    with caplog.at_level(logging.WARNING), patch("httpx.AsyncClient", _client_returning(response=response)):
+    def handler(request):
+        return httpx.Response(301, headers={"Location": "https://evil.example/shows/1"})
+
+    real_client = httpx.AsyncClient
+    with (
+        caplog.at_level(logging.WARNING),
+        patch(
+            "httpx.AsyncClient",
+            side_effect=lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+        ),
+    ):
         assert await epguides._tvmaze_get(url, follow_redirects=True) is None
 
-    assert _only_record(caplog, logging.WARNING).getMessage() == (
-        f"TVMaze {url} redirected off the API origin to https://evil.example/shows/1; refusing to follow"
+    assert (
+        "redirect leaves the API origin: https://evil.example/shows/1"
+        in _only_record(caplog, logging.WARNING).getMessage()
     )
 
 

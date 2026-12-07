@@ -6,6 +6,7 @@ that parse CSV data, extract metadata, and handle TVMaze integration.
 """
 
 import gzip
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -302,40 +303,32 @@ async def test_search_tvmaze_empty_title(mock_client_class):
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_search_tvmaze_404(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_search_tvmaze_404(mock_get_response):
     """Test TVMaze search returns None on 404."""
     mock_response = AsyncMock()
     mock_response.status_code = 404
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
     result = await epguides._search_tvmaze_by_title("Nonexistent Show")
     assert result is None
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_search_tvmaze_success(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_search_tvmaze_success(mock_get_response):
     """Test TVMaze search returns show data on success."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.return_value = {"id": 123, "name": "Test Show"}
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
     result = await epguides._search_tvmaze_by_title("Test Show")
     assert result is not None
     assert result["id"] == 123
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_tvmaze_episodes_success(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_fetch_tvmaze_episodes_success(mock_get_response):
     """Test fetching episodes from TVMaze."""
     mock_response = MagicMock()
     mock_response.status_code = 200
@@ -349,11 +342,7 @@ async def test_fetch_tvmaze_episodes_success(mock_client_class):
             "image": {"original": "https://example.com/ep1.jpg"},
         },
     ]
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
     result = await epguides._fetch_tvmaze_episodes("123")
     assert len(result) == 1
     assert result[0]["title"] == "Pilot"
@@ -362,8 +351,8 @@ async def test_fetch_tvmaze_episodes_success(mock_client_class):
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_tvmaze_episodes_skips_incomplete(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_fetch_tvmaze_episodes_skips_incomplete(mock_get_response):
     """Test that episodes with missing required fields are skipped."""
     mock_response = MagicMock()
     mock_response.status_code = 200
@@ -372,25 +361,17 @@ async def test_fetch_tvmaze_episodes_skips_incomplete(mock_client_class):
         {"season": 1, "number": None, "name": "Missing Number", "airdate": "2020-01-08"},
         {"season": 1, "number": 3, "name": None, "airdate": "2020-01-15"},
     ]
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
     result = await epguides._fetch_tvmaze_episodes("123")
     assert len(result) == 1
     assert result[0]["title"] == "Complete"
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_tvmaze_episodes_error(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_fetch_tvmaze_episodes_error(mock_get_response):
     """Test TVMaze episodes fetch handles errors."""
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(side_effect=httpx.ReadError("Connection error"))
-    mock_client_class.return_value = mock_client
+    mock_get_response.side_effect = httpx.ReadError("Connection error")
     result = await epguides._fetch_tvmaze_episodes("123")
     assert result == []
 
@@ -456,17 +437,13 @@ async def test_fetch_url_records_epguides_failure(mock_download, failure, outcom
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_tvmaze_get_records_success(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_tvmaze_get_records_success(mock_get_response):
     """_tvmaze_get increments tvmaze success counter and records latency on 200."""
     mock_response = MagicMock()
     mock_response.status_code = 200
 
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
 
     before_count = UPSTREAM_REQUESTS.labels(source="tvmaze", outcome="success")._value.get()
     before_age = _histo_count(UPSTREAM_RESPONSE_AGE, source="tvmaze")
@@ -479,17 +456,13 @@ async def test_tvmaze_get_records_success(mock_client_class):
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_tvmaze_get_records_http_error_on_non_200(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_tvmaze_get_records_http_error_on_non_200(mock_get_response):
     """_tvmaze_get increments tvmaze http_error counter on non-200 status."""
     mock_response = MagicMock()
     mock_response.status_code = 404
 
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
 
     before = UPSTREAM_REQUESTS.labels(source="tvmaze", outcome="http_error")._value.get()
 
@@ -500,14 +473,10 @@ async def test_tvmaze_get_records_http_error_on_non_200(mock_client_class):
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_tvmaze_get_records_timeout(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_tvmaze_get_records_timeout(mock_get_response):
     """_tvmaze_get increments tvmaze timeout counter on TimeoutException."""
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
-    mock_client_class.return_value = mock_client
+    mock_get_response.side_effect = httpx.TimeoutException("timeout")
 
     before = UPSTREAM_REQUESTS.labels(source="tvmaze", outcome="timeout")._value.get()
 
@@ -518,21 +487,18 @@ async def test_tvmaze_get_records_timeout(mock_client_class):
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_tvmaze_get_passes_kwargs_to_client(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_tvmaze_get_passes_kwargs_to_client(mock_get_response):
     """_tvmaze_get forwards **kwargs (e.g. params=) to httpx client.get."""
     mock_response = MagicMock()
     mock_response.status_code = 200
 
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
 
     await epguides._tvmaze_get("https://api.tvmaze.com/singlesearch/shows", params={"q": "test"})
 
-    mock_client.get.assert_called_once_with("https://api.tvmaze.com/singlesearch/shows", params={"q": "test"})
+    assert mock_get_response.call_args.args[1:] == ("https://api.tvmaze.com/singlesearch/shows", False)
+    assert mock_get_response.call_args.kwargs == {"params": {"q": "test"}}
 
 
 @pytest.mark.asyncio
@@ -558,51 +524,39 @@ async def test_fetch_csv_records_parse_error(mock_fetch):
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_search_tvmaze_handles_json_parse_error(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_search_tvmaze_handles_json_parse_error(mock_get_response):
     """_search_tvmaze_by_title returns None when response.json() raises."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.side_effect = ValueError("invalid json")
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
 
     result = await epguides._search_tvmaze_by_title("Broken JSON Show")
     assert result is None
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_tvmaze_episodes_handles_json_parse_error(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_fetch_tvmaze_episodes_handles_json_parse_error(mock_get_response):
     """_fetch_tvmaze_episodes returns [] when response.json() raises."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.side_effect = ValueError("invalid json")
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
 
     result = await epguides._fetch_tvmaze_episodes("123")
     assert result == []
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_merge_tvmaze_episode_data_returns_input_on_json_parse_error(mock_client_class):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_merge_tvmaze_episode_data_returns_input_on_json_parse_error(mock_get_response):
     """_merge_tvmaze_episode_data returns input episodes unchanged when TVMaze JSON fails."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.side_effect = ValueError("invalid json")
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
 
     episodes = [{"season": "1", "number": "1", "title": "Pilot", "release_date": "2020-01-01"}]
     result = await epguides._merge_tvmaze_episode_data(episodes, "123")
@@ -612,17 +566,13 @@ async def test_merge_tvmaze_episode_data_returns_input_on_json_parse_error(mock_
 @pytest.mark.asyncio
 @patch("epguides_api.core.cache.cache_set", new_callable=AsyncMock)
 @patch("epguides_api.core.cache.cache_get", new_callable=AsyncMock, return_value=None)
-@patch("httpx.AsyncClient")
-async def test_get_tvmaze_show_data_handles_json_parse_error(mock_client_class, _mock_get, _mock_set):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_get_tvmaze_show_data_handles_json_parse_error(mock_get_response, _mock_get, _mock_set):
     """get_tvmaze_show_data returns None when response.json() raises."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.side_effect = ValueError("invalid json")
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
 
     result = await epguides.get_tvmaze_show_data("badjson_show")
     assert result is None
@@ -631,17 +581,13 @@ async def test_get_tvmaze_show_data_handles_json_parse_error(mock_client_class, 
 @pytest.mark.asyncio
 @patch("epguides_api.core.cache.cache_set", new_callable=AsyncMock)
 @patch("epguides_api.core.cache.cache_get", new_callable=AsyncMock, return_value=None)
-@patch("httpx.AsyncClient")
-async def test_get_tvmaze_seasons_handles_json_parse_error(mock_client_class, _mock_get, _mock_set):
+@patch("epguides_api.services.epguides._get_tvmaze_response")
+async def test_get_tvmaze_seasons_handles_json_parse_error(mock_get_response, _mock_get, _mock_set):
     """get_tvmaze_seasons returns [] when response.json() raises."""
     mock_response = MagicMock()
     mock_response.status_code = 200
     mock_response.json.side_effect = ValueError("invalid json")
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+    mock_get_response.return_value = mock_response
 
     result = await epguides.get_tvmaze_seasons("badjson_show")
     assert result == []
@@ -806,7 +752,7 @@ def _lookup_redirects_to(location: str):
             assert request.url.params["imdb"] == "tt13443470"
             return httpx.Response(301, headers={"Location": location})
         if request.url.host == "api.tvmaze.com" and request.url.path == "/shows/53647":
-            return httpx.Response(200, json=_WEDNESDAY)
+            return httpx.Response(200, stream=httpx.ByteStream(json.dumps(_WEDNESDAY).encode()))
         return httpx.Response(200, json={"id": 1, "name": "Not TVMaze"})
 
     return handler
@@ -848,24 +794,58 @@ async def test_lookup_tvmaze_by_imdb_returns_none_on_404(_mock_mark):
 @patch("epguides_api.services.epguides.mark_upstream_success", new_callable=AsyncMock)
 async def test_lookup_tvmaze_by_imdb_returns_none_on_parse_error(_mock_mark):
     """A non-JSON 200 body is caught — defensive against weird upstream payloads."""
-    with _upstream_transport(lambda request: httpx.Response(200, content=b"not json")):
+    with _upstream_transport(lambda request: httpx.Response(200, stream=httpx.ByteStream(b"not json"))):
         assert await epguides.lookup_tvmaze_by_imdb("tt0903747") is None
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_tvmaze_get_does_not_follow_redirects_unless_asked(mock_client_class):
-    """Only the lookup opts in; other TVMaze calls keep their exact request."""
-    mock_response = MagicMock()
-    mock_response.status_code = 404
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
+async def test_tvmaze_get_does_not_follow_redirects_unless_asked():
+    paths = []
 
-    assert await epguides._search_tvmaze_by_title("Wednesday") is None
-    assert "follow_redirects" not in mock_client.get.call_args.kwargs
+    def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(301, headers={"Location": "/shows/1"})
+
+    with _upstream_transport(handler):
+        assert await epguides._search_tvmaze_by_title("Wednesday") is None
+    assert paths == ["/singlesearch/shows"]
+
+
+@pytest.mark.asyncio
+async def test_tvmaze_accepts_identity_at_size_limit(monkeypatch):
+    monkeypatch.setattr(epguides, "MAX_TVMAZE_RESPONSE_BYTES", 9)
+    body = ObservedResponseBody(b'{"id":', b" 1}")
+
+    def handler(request):
+        assert request.headers["accept-encoding"] == "identity"
+        return httpx.Response(200, headers={"Content-Encoding": "Identity"}, stream=body)
+
+    with _upstream_transport(handler), patch.object(epguides, "mark_upstream_success", new_callable=AsyncMock) as mark:
+        response = await epguides._tvmaze_get("https://api.tvmaze.com/shows/1")
+    assert response is not None and response.json() == {"id": 1}
+    assert body.read_count == 2 and body.closed
+    mark.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["oversize", "encoding", "status"])
+async def test_tvmaze_rejects_unusable_response_and_closes_stream(monkeypatch, kind, caplog):
+    monkeypatch.setattr(epguides, "MAX_TVMAZE_RESPONSE_BYTES", 6)
+    body = ObservedResponseBody(b"1234", b"5678", b"90")
+    status = 503 if kind == "status" else 200
+    headers = {"Content-Encoding": "gzip"} if kind == "encoding" else {}
+    with (
+        _upstream_transport(lambda request: httpx.Response(status, headers=headers, stream=body)),
+        patch.object(epguides, "mark_upstream_success", new_callable=AsyncMock) as mark,
+    ):
+        assert await epguides._tvmaze_get("https://api.tvmaze.com/shows/1") is None
+    assert body.read_count == (2 if kind == "oversize" else 0)
+    assert body.closed
+    mark.assert_not_awaited()
+    if kind == "oversize":
+        assert "body exceeds the 6-byte limit" in caplog.text
+    if kind == "encoding":
+        assert "unsupported Content-Encoding 'gzip'" in caplog.text
 
 
 @pytest.mark.asyncio
