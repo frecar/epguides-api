@@ -829,7 +829,7 @@ async def test_tvmaze_accepts_identity_at_size_limit(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["oversize", "encoding", "status"])
-async def test_tvmaze_rejects_unusable_response_and_closes_stream(monkeypatch, kind):
+async def test_tvmaze_rejects_unusable_response_and_closes_stream(monkeypatch, kind, caplog):
     monkeypatch.setattr(epguides, "MAX_TVMAZE_RESPONSE_BYTES", 6)
     body = ObservedResponseBody(b"1234", b"5678", b"90")
     status = 503 if kind == "status" else 200

@@ -447,6 +447,15 @@ async def _tvmaze_get(url: str, *, follow_redirects: bool = False, **kwargs: Any
         )
         record_upstream_request(_TVMAZE, UpstreamOutcome.TIMEOUT)
         return None
+    except TVMazeResponseRejected as e:
+        logger.warning(
+            "TVMaze response rejected for %s: %s",
+            url,
+            e,
+            extra=_upstream_log_fields(UpstreamSource.TVMAZE, UpstreamOutcome.HTTP_ERROR, url=url),
+        )
+        record_upstream_request(_TVMAZE, UpstreamOutcome.HTTP_ERROR)
+        return None
     except (httpx.RequestError, httpx.InvalidURL) as e:
         logger.warning(
             "TVMaze request failed for %s: %s: %s",

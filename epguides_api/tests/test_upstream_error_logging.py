@@ -192,7 +192,10 @@ async def test_tvmaze_off_origin_redirect_is_refused_with_target(caplog):
     ):
         assert await epguides._tvmaze_get(url, follow_redirects=True) is None
 
-    assert "redirect leaves the API origin" in _only_record(caplog, logging.WARNING).getMessage()
+    assert (
+        "redirect leaves the API origin: https://evil.example/shows/1"
+        in _only_record(caplog, logging.WARNING).getMessage()
+    )
 
 
 @pytest.mark.asyncio
