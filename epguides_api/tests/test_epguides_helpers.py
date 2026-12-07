@@ -701,17 +701,59 @@ async def test_lookup_tvmaze_by_imdb_empty_input_short_circuits():
     assert await epguides.lookup_tvmaze_by_imdb("") is None
 
 
-def _tvmaze_transport(handler):
-    """Route `_tvmaze_get` through real httpx (request building, redirect
-    handling) against a MockTransport. The caller's kwargs pass through
-    untouched, so whether redirects are followed is the code's own choice —
-    mocking AsyncClient wholesale is how #474's 301 went unnoticed."""
+def _upstream_transport(handler):
+    """Exercise real httpx request building and redirects without external I/O."""
     real_client = httpx.AsyncClient
 
     def factory(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
         return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
 
     return patch("epguides_api.services.epguides.httpx.AsyncClient", side_effect=factory)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "plaintext_redirect", [None, "/common/allshows.txt", "/FixtureShow", "/common/exportToCSV.asp"]
+)
+async def test_catalogue_requests_use_https_through_redirects(
+    plaintext_redirect: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.scheme == "https"
+        assert request.url.host == "www.epguides.com"
+        path = request.url.path
+        paths.append(path)
+        if path == plaintext_redirect:
+            return httpx.Response(302, headers={"Location": f"http://www.epguides.com{path}"})
+        if path == "/common/allshows.txt":
+            return httpx.Response(200, text="title,directory\nFixture Show,FixtureShow\n")
+        if path == "/FixtureShow":
+            return httpx.Response(301, headers={"Location": "/FixtureShow/"})
+        if path == "/FixtureShow/":
+            return httpx.Response(200, text='<a href="/common/exportToCSV.asp?rage=42">CSV</a>')
+        assert path == "/common/exportToCSV.asp"
+        assert request.url.params["rage"] == "42"
+        return httpx.Response(200, text="1,1,1,,2020-01-01,Pilot\n")
+
+    with (
+        _upstream_transport(handler),
+        patch.object(epguides, "mark_upstream_success", new_callable=AsyncMock) as mark_success,
+        patch.object(epguides, "_get_show_title", new_callable=AsyncMock, return_value=None),
+    ):
+        catalogue = await epguides.get_all_shows_metadata()
+        episodes = await epguides.get_episodes_data("FixtureShow")
+
+    assert bool(catalogue) is (plaintext_redirect != "/common/allshows.txt")
+    assert bool(episodes) is (plaintext_redirect in {None, "/common/allshows.txt"})
+    expected_paths = ["/common/allshows.txt", "/FixtureShow"]
+    if plaintext_redirect != "/FixtureShow":
+        expected_paths += ["/FixtureShow/", "/common/exportToCSV.asp"]
+    assert paths == expected_paths
+    successful_responses = sum(path != "/FixtureShow" and path != plaintext_redirect for path in expected_paths)
+    assert mark_success.await_count == successful_responses
+    assert ("Refused insecure epguides.com request" in caplog.text) is (plaintext_redirect is not None)
 
 
 _WEDNESDAY = {"id": 53647, "name": "Wednesday", "externals": {"imdb": "tt13443470"}}
@@ -735,7 +777,7 @@ def _lookup_redirects_to(location: str):
 @patch("epguides_api.services.epguides.mark_upstream_success", new_callable=AsyncMock)
 async def test_lookup_tvmaze_by_imdb_follows_the_lookup_redirect(_mock_mark):
     """A lookup hit is a 301 to /shows/<id>; following it yields the show (#474)."""
-    with _tvmaze_transport(_lookup_redirects_to("https://api.tvmaze.com/shows/53647")):
+    with _upstream_transport(_lookup_redirects_to("https://api.tvmaze.com/shows/53647")):
         assert await epguides.lookup_tvmaze_by_imdb("tt13443470") == _WEDNESDAY
 
 
@@ -743,7 +785,7 @@ async def test_lookup_tvmaze_by_imdb_follows_the_lookup_redirect(_mock_mark):
 @patch("epguides_api.services.epguides.mark_upstream_success", new_callable=AsyncMock)
 async def test_lookup_tvmaze_by_imdb_rejects_off_host_redirect(_mock_mark):
     """A redirect off the TVMaze API host is an error, not a show."""
-    with _tvmaze_transport(_lookup_redirects_to("https://example.com/shows/53647")):
+    with _upstream_transport(_lookup_redirects_to("https://example.com/shows/53647")):
         assert await epguides.lookup_tvmaze_by_imdb("tt13443470") is None
 
 
@@ -751,7 +793,7 @@ async def test_lookup_tvmaze_by_imdb_rejects_off_host_redirect(_mock_mark):
 @patch("epguides_api.services.epguides.mark_upstream_success", new_callable=AsyncMock)
 async def test_lookup_tvmaze_by_imdb_rejects_scheme_downgrade_redirect(_mock_mark):
     """Same host over plain http is not the API origin either."""
-    with _tvmaze_transport(_lookup_redirects_to("http://api.tvmaze.com/shows/53647")):
+    with _upstream_transport(_lookup_redirects_to("http://api.tvmaze.com/shows/53647")):
         assert await epguides.lookup_tvmaze_by_imdb("tt13443470") is None
 
 
@@ -759,7 +801,7 @@ async def test_lookup_tvmaze_by_imdb_rejects_scheme_downgrade_redirect(_mock_mar
 @patch("epguides_api.services.epguides.mark_upstream_success", new_callable=AsyncMock)
 async def test_lookup_tvmaze_by_imdb_returns_none_on_404(_mock_mark):
     """TVMaze answers an unknown IMDB ID with a 404 → None."""
-    with _tvmaze_transport(lambda request: httpx.Response(404)):
+    with _upstream_transport(lambda request: httpx.Response(404)):
         assert await epguides.lookup_tvmaze_by_imdb("tt9999999") is None
 
 
@@ -767,7 +809,7 @@ async def test_lookup_tvmaze_by_imdb_returns_none_on_404(_mock_mark):
 @patch("epguides_api.services.epguides.mark_upstream_success", new_callable=AsyncMock)
 async def test_lookup_tvmaze_by_imdb_returns_none_on_parse_error(_mock_mark):
     """A non-JSON 200 body is caught — defensive against weird upstream payloads."""
-    with _tvmaze_transport(lambda request: httpx.Response(200, content=b"not json")):
+    with _upstream_transport(lambda request: httpx.Response(200, content=b"not json")):
         assert await epguides.lookup_tvmaze_by_imdb("tt0903747") is None
 
 

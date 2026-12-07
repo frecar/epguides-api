@@ -5,7 +5,7 @@ Centralizes hardcoded values that should be consistent across the codebase.
 These constants are immutable and should not be modified at runtime.
 """
 
-EPGUIDES_BASE_URL = "http://www.epguides.com"
+EPGUIDES_BASE_URL = "https://www.epguides.com"
 """Base URL for epguides.com - the primary data source."""
 
 

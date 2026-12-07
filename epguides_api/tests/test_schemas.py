@@ -179,8 +179,7 @@ def test_show_list_schema_computed_fields():
         epguides_key="BreakingBad",
         title="Breaking Bad",
     )
-    assert "BreakingBad" in show.external_epguides_url
-    assert "epguides.com" in show.external_epguides_url
+    assert show.model_dump()["external_epguides_url"] == "https://www.epguides.com/BreakingBad"
     assert "BreakingBad" in show.api_self_url
     assert "/shows/" in show.api_self_url
 
@@ -208,7 +207,7 @@ def test_show_schema_computed_fields():
         title="Breaking Bad",
         imdb_id="tt0903747",
     )
-    assert "BreakingBad" in show.external_epguides_url
+    assert show.model_dump()["external_epguides_url"] == "https://www.epguides.com/BreakingBad"
     assert "tt0903747" in show.external_imdb_url
     assert "imdb.com" in show.external_imdb_url
     assert "/shows/BreakingBad" in show.api_self_url

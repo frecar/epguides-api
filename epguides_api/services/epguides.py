@@ -106,6 +106,16 @@ def _clean_unicode_text(response: httpx.Response) -> str:
     return text
 
 
+class InsecureCatalogueRequest(httpx.UnsupportedProtocol):
+    def __init__(self, request: httpx.Request) -> None:
+        super().__init__(f"epguides catalogue requires HTTPS, got {request.url.scheme!r}", request=request)
+
+
+async def _require_catalogue_https(request: httpx.Request) -> None:
+    if request.url.scheme != "https":
+        raise InsecureCatalogueRequest(request)
+
+
 async def _fetch_url(url: str) -> httpx.Response | None:
     """
     Fetch URL with standard timeout and error handling.
@@ -116,7 +126,10 @@ async def _fetch_url(url: str) -> httpx.Response | None:
     start = time.monotonic()
     try:
         async with httpx.AsyncClient(
-            follow_redirects=True, timeout=settings.HTTP_TIMEOUT_SECONDS, headers=_DEFAULT_HEADERS
+            follow_redirects=True,
+            timeout=settings.HTTP_TIMEOUT_SECONDS,
+            headers=_DEFAULT_HEADERS,
+            event_hooks={"request": [_require_catalogue_https]},
         ) as client:
             response = await client.get(url)
             response.raise_for_status()
@@ -150,6 +163,15 @@ async def _fetch_url(url: str) -> httpx.Response | None:
             extra=_upstream_log_fields(
                 UpstreamSource.EPGUIDES, UpstreamOutcome.HTTP_ERROR, url=url, http_status=e.response.status_code
             ),
+        )
+        record_upstream_request(_EPGUIDES, UpstreamOutcome.HTTP_ERROR)
+        return None
+    except InsecureCatalogueRequest as e:
+        logger.warning(
+            "Refused insecure epguides.com request while fetching %s: %s",
+            url,
+            e,
+            extra=_upstream_log_fields(UpstreamSource.EPGUIDES, UpstreamOutcome.HTTP_ERROR, url=url),
         )
         record_upstream_request(_EPGUIDES, UpstreamOutcome.HTTP_ERROR)
         return None
