@@ -290,6 +290,7 @@ jobs:
           if not isinstance(ids, list) or not ids or any(not isinstance(value, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", value) for value in ids):
               raise SystemExit("missing or invalid production image receipt")
           PYTHON
+  # ===== END managed-public-ci-template: ci-trivy-buildx =====
 
   gitleaks:
     runs-on: ubuntu-latest
@@ -329,8 +330,6 @@ jobs:
 
       - name: Scan PR diff for secrets
         run: python3 scripts/gitleaks_scan.py
-  # ===== END managed-public-ci-template: ci-trivy-buildx =====
-
   ci-gate:
     if: always()
     needs: [audit, lint, typecheck, test, trivy-fs, docker-build, trivy-image, gitleaks]
