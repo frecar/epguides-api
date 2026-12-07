@@ -842,6 +842,10 @@ async def test_tvmaze_rejects_unusable_response_and_closes_stream(monkeypatch, k
     assert body.read_count == (2 if kind == "oversize" else 0)
     assert body.closed
     mark.assert_not_awaited()
+    if kind == "oversize":
+        assert "body exceeds the 6-byte limit" in caplog.text
+    if kind == "encoding":
+        assert "unsupported Content-Encoding 'gzip'" in caplog.text
 
 
 @pytest.mark.asyncio
