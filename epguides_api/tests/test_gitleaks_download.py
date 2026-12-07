@@ -89,6 +89,15 @@ def test_source_pin_and_job_token_remain_explicit() -> None:
     }
 
 
+def test_approved_policy_scan_uses_the_pinned_native_install() -> None:
+    steps = yaml.safe_load(CI.read_text())["jobs"]["gitleaks"]["steps"]
+    install = next(index for index, step in enumerate(steps) if step.get("name") == "Install pinned gitleaks")
+    scan = next(index for index, step in enumerate(steps) if step.get("name") == "Scan PR diff for secrets")
+    assert install < scan
+    assert steps[scan]["run"] == "python3 scripts/gitleaks_scan.py"
+    assert (CI.parents[2] / "scripts/gitleaks_scan.py").is_file()
+
+
 @pytest.mark.parametrize("direct", [0, 22])
 def test_success_checks_bytes_before_install_and_uses_only_one_alternate_path(direct, tmp_path) -> None:
     result, calls = _run(tmp_path, direct=direct)
