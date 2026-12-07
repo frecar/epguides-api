@@ -349,9 +349,9 @@ async def test_readiness_tracks_real_cold_episode_fetch_when_redis_is_down(async
 
     def upstream(request):
         if request.url.path == "/fixture-show":
-            return httpx.Response(200, text='<a href="exportToCSV.asp?rage=123">Export</a>')
+            return httpx.Response(200, stream=httpx.ByteStream(b'<a href="exportToCSV.asp?rage=123">Export</a>'))
         assert request.url.path == "/common/exportToCSV.asp"
-        return httpx.Response(200, text="1,1,1,,2022-02-18,Fixture Pilot\n")
+        return httpx.Response(200, stream=httpx.ByteStream(b"1,1,1,,2022-02-18,Fixture Pilot\n"))
 
     await cache.mark_upstream_success("tvmaze")
     missing = await async_client.get("/health/ready")

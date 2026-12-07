@@ -85,9 +85,10 @@ async def test_catalogue_fetch_failure_states_consequence(mock_fetch, caplog):
 @pytest.mark.asyncio
 async def test_epguides_timeout_log_names_url_and_setting(caplog):
     url = "https://epguides.com/BreakingBad/"
-    client_class = _client_returning(error=httpx.ReadTimeout("slow"))
-
-    with caplog.at_level(logging.WARNING), patch("httpx.AsyncClient", client_class):
+    with (
+        caplog.at_level(logging.WARNING),
+        patch.object(epguides, "_get_catalogue_response", side_effect=httpx.ReadTimeout("slow")),
+    ):
         assert await epguides._fetch_url(url) is None
 
     record = _only_record(caplog, logging.WARNING)
@@ -102,7 +103,7 @@ async def test_epguides_http_status_log_carries_status_code(caplog):
     request = httpx.Request("GET", url)
     error = httpx.HTTPStatusError("404", request=request, response=httpx.Response(404, request=request))
 
-    with caplog.at_level(logging.WARNING), patch("httpx.AsyncClient", _client_returning(error=error)):
+    with caplog.at_level(logging.WARNING), patch.object(epguides, "_get_catalogue_response", side_effect=error):
         assert await epguides._fetch_url(url) is None
 
     record = _only_record(caplog, logging.WARNING)
@@ -116,7 +117,7 @@ async def test_epguides_connect_error_log_names_url(caplog):
 
     with (
         caplog.at_level(logging.WARNING),
-        patch("httpx.AsyncClient", _client_returning(error=httpx.ConnectError("dns"))),
+        patch.object(epguides, "_get_catalogue_response", side_effect=httpx.ConnectError("dns")),
     ):
         assert await epguides._fetch_url(url) is None
 
@@ -131,7 +132,7 @@ async def test_unexpected_epguides_failure_logs_type_and_traceback(caplog):
 
     with (
         caplog.at_level(logging.ERROR),
-        patch("httpx.AsyncClient", _client_returning(error=httpx.RemoteProtocolError("boom"))),
+        patch.object(epguides, "_get_catalogue_response", side_effect=httpx.RemoteProtocolError("boom")),
     ):
         assert await epguides._fetch_url(url) is None
 

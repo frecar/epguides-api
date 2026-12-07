@@ -5,6 +5,8 @@ Tests edge cases and behavior for internal helper functions
 that parse CSV data, extract metadata, and handle TVMaze integration.
 """
 
+import gzip
+from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -420,87 +422,37 @@ async def test_get_show_metadata_imdb_but_no_title(mock_fetch):
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_records_epguides_success(mock_client_class):
-    """_fetch_url increments epguides success counter and records latency."""
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.raise_for_status = MagicMock()
-
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
-
+@patch("epguides_api.services.epguides._get_catalogue_response")
+async def test_fetch_url_records_epguides_success(mock_download):
+    mock_download.return_value = httpx.Response(200, content=b"title,directory")
     before_count = UPSTREAM_REQUESTS.labels(source="epguides", outcome="success")._value.get()
     before_age = _histo_count(UPSTREAM_RESPONSE_AGE, source="epguides")
 
     result = await epguides._fetch_url("https://epguides.com/test")
 
-    assert result is mock_response
+    assert result is mock_download.return_value
     assert UPSTREAM_REQUESTS.labels(source="epguides", outcome="success")._value.get() == before_count + 1
     assert _histo_count(UPSTREAM_RESPONSE_AGE, source="epguides") == before_age + 1
 
 
 @pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_records_epguides_timeout(mock_client_class):
-    """_fetch_url increments epguides timeout counter on TimeoutException."""
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
-    mock_client_class.return_value = mock_client
-
-    before = UPSTREAM_REQUESTS.labels(source="epguides", outcome="timeout")._value.get()
-
-    result = await epguides._fetch_url("https://epguides.com/test")
-
-    assert result is None
-    assert UPSTREAM_REQUESTS.labels(source="epguides", outcome="timeout")._value.get() == before + 1
-
-
-@pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_records_epguides_http_error(mock_client_class):
-    """_fetch_url increments epguides http_error counter on non-2xx response."""
-    mock_response = MagicMock()
-    mock_response.status_code = 500
-    mock_response.raise_for_status = MagicMock(
-        side_effect=httpx.HTTPStatusError("500", request=MagicMock(), response=mock_response)
-    )
-
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(return_value=mock_response)
-    mock_client_class.return_value = mock_client
-
-    before = UPSTREAM_REQUESTS.labels(source="epguides", outcome="http_error")._value.get()
+@pytest.mark.parametrize(
+    ("failure", "outcome"),
+    [
+        (httpx.TimeoutException("timeout"), "timeout"),
+        (httpx.ConnectError("unreachable"), "http_error"),
+        (httpx.HTTPStatusError("500", request=MagicMock(), response=httpx.Response(500)), "http_error"),
+    ],
+)
+@patch("epguides_api.services.epguides._get_catalogue_response")
+async def test_fetch_url_records_epguides_failure(mock_download, failure, outcome):
+    mock_download.side_effect = failure
+    before = UPSTREAM_REQUESTS.labels(source="epguides", outcome=outcome)._value.get()
 
     result = await epguides._fetch_url("https://epguides.com/test")
 
     assert result is None
-    assert UPSTREAM_REQUESTS.labels(source="epguides", outcome="http_error")._value.get() == before + 1
-
-
-@pytest.mark.asyncio
-@patch("httpx.AsyncClient")
-async def test_fetch_url_records_epguides_connect_error(mock_client_class):
-    """_fetch_url increments epguides http_error counter on ConnectError."""
-    mock_client = AsyncMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.get = AsyncMock(side_effect=httpx.ConnectError("unreachable"))
-    mock_client_class.return_value = mock_client
-
-    before = UPSTREAM_REQUESTS.labels(source="epguides", outcome="http_error")._value.get()
-
-    result = await epguides._fetch_url("https://epguides.com/test")
-
-    assert result is None
-    assert UPSTREAM_REQUESTS.labels(source="epguides", outcome="http_error")._value.get() == before + 1
+    assert UPSTREAM_REQUESTS.labels(source="epguides", outcome=outcome)._value.get() == before + 1
 
 
 @pytest.mark.asyncio
@@ -701,12 +653,12 @@ async def test_lookup_tvmaze_by_imdb_empty_input_short_circuits():
     assert await epguides.lookup_tvmaze_by_imdb("") is None
 
 
-def _upstream_transport(handler):
+def _upstream_transport(handler, **client_options: Any):
     """Exercise real httpx request building and redirects without external I/O."""
     real_client = httpx.AsyncClient
 
     def factory(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
-        return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+        return real_client(*args, transport=httpx.MockTransport(handler), **client_options, **kwargs)
 
     return patch("epguides_api.services.epguides.httpx.AsyncClient", side_effect=factory)
 
@@ -728,14 +680,14 @@ async def test_catalogue_requests_use_https_through_redirects(
         if path == plaintext_redirect:
             return httpx.Response(302, headers={"Location": f"http://www.epguides.com{path}"})
         if path == "/common/allshows.txt":
-            return httpx.Response(200, text="title,directory\nFixture Show,FixtureShow\n")
+            return httpx.Response(200, stream=httpx.ByteStream(b"title,directory\nFixture Show,FixtureShow\n"))
         if path == "/FixtureShow":
             return httpx.Response(301, headers={"Location": "/FixtureShow/"})
         if path == "/FixtureShow/":
-            return httpx.Response(200, text='<a href="/common/exportToCSV.asp?rage=42">CSV</a>')
+            return httpx.Response(200, stream=httpx.ByteStream(b'<a href="/common/exportToCSV.asp?rage=42">CSV</a>'))
         assert path == "/common/exportToCSV.asp"
         assert request.url.params["rage"] == "42"
-        return httpx.Response(200, text="1,1,1,,2020-01-01,Pilot\n")
+        return httpx.Response(200, stream=httpx.ByteStream(b"1,1,1,,2020-01-01,Pilot\n"))
 
     with (
         _upstream_transport(handler),
@@ -754,6 +706,93 @@ async def test_catalogue_requests_use_https_through_redirects(
     successful_responses = sum(path != "/FixtureShow" and path != plaintext_redirect for path in expected_paths)
     assert mark_success.await_count == successful_responses
     assert ("Refused insecure epguides.com request" in caplog.text) is (plaintext_redirect is not None)
+
+
+class ObservedResponseBody(httpx.AsyncByteStream):
+    def __init__(self, *chunks: bytes) -> None:
+        self.chunks = chunks
+        self.read_count = 0
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for chunk in self.chunks:
+            self.read_count += 1
+            yield chunk
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_catalogue_accepts_identity_at_size_limit(monkeypatch):
+    monkeypatch.setattr(epguides, "MAX_CATALOGUE_RESPONSE_BYTES", 4)
+    expected = "café".encode("iso-8859-1")
+    body = ObservedResponseBody(expected[:2], expected[2:])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["accept-encoding"] == "identity"
+        return httpx.Response(
+            200, headers={"Content-Encoding": "Identity", "Content-Type": "text/plain; charset=iso-8859-1"}, stream=body
+        )
+
+    with _upstream_transport(handler):
+        response = await epguides._fetch_url("https://www.epguides.com/common/allshows.txt")
+
+    assert response is not None and response.text == "café"
+    assert response.content == expected
+    assert body.read_count == 2 and body.closed
+
+
+@pytest.mark.asyncio
+async def test_catalogue_stops_after_exceeding_byte_limit(monkeypatch, caplog):
+    monkeypatch.setattr(epguides, "MAX_CATALOGUE_RESPONSE_BYTES", 6)
+    body = ObservedResponseBody(b"abc", b"defg", b"hij")
+    with (
+        _upstream_transport(lambda request: httpx.Response(200, stream=body)),
+        patch.object(epguides, "mark_upstream_success", new_callable=AsyncMock) as mark_success,
+    ):
+        response = await epguides._fetch_url("https://www.epguides.com/common/allshows.txt")
+
+    assert response is None
+    assert body.read_count == 2 and body.closed
+    assert "exceeds the 6-byte limit" in caplog.text
+    mark_success.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "encoding"), [(200, "gzip"), (503, "identity")])
+async def test_catalogue_rejects_unusable_response_before_reading(status, encoding):
+    plain = b"title,directory\nFixture Show,FixtureShow"
+    body = ObservedResponseBody(gzip.compress(plain) if encoding == "gzip" else plain)
+    with (
+        _upstream_transport(
+            lambda request: httpx.Response(status, headers={"Content-Encoding": encoding}, stream=body)
+        ),
+        patch.object(epguides, "mark_upstream_success", new_callable=AsyncMock) as mark_success,
+    ):
+        response = await epguides._fetch_url("https://www.epguides.com/common/allshows.txt")
+
+    assert response is None and body.read_count == 0 and body.closed
+    mark_success.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_catalogue_redirects_leave_intermediate_bodies_unread(caplog):
+    first = ObservedResponseBody(b"Moved")
+    second = ObservedResponseBody(b"Moved again")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/a":
+            return httpx.Response(301, headers={"Location": "/b"}, stream=first)
+        assert request.url.path == "/b"
+        return httpx.Response(302, headers={"Location": "/c"}, stream=second)
+
+    with _upstream_transport(handler, max_redirects=1):
+        assert await epguides._fetch_url("https://www.epguides.com/a") is None
+
+    assert all(body.read_count == 0 and body.closed for body in (first, second))
+    assert "epguides response exceeded the 1-redirect limit" in caplog.text
+    assert caplog.records[-1].levelname == "WARNING"
 
 
 _WEDNESDAY = {"id": 53647, "name": "Wednesday", "externals": {"imdb": "tt13443470"}}
