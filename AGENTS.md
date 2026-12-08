@@ -311,7 +311,7 @@ These rules bind **every** agent working in this repo — Claude, Codex, OpenCod
 - **Never write scratch into `$HOME` root.** Temporary files, one-off scripts, dumps, and logs go in the session scratch dir or a repo-local gitignored path — never `~/`. If your cwd is `$HOME`, that is a bug: change directory first.
 
 ### GitHub issues
-- Any non-trivial plan or task becomes a GH issue, before or as you start — the issue is the durable record. Apply **exactly one each** of `type:` (bug/feature/chore/docs/infra), `severity:` (critical/high/medium/low), `status:` (triage/ready/in-progress/blocked/burn-in), `priority:` (p0..p3) and `effort:` (s/m/l/xl) at file time — **five axes, all of them**.
+- Any non-trivial plan or task becomes a GH issue, before or as you start — the issue is the durable record. Apply exactly one `type:` (bug/feature/chore/docs/infra) and one `priority:` (p0..p3) at file time; those two are the required axes. `severity:`, `effort:` and other axes are optional, and status is read from issue state, assignee and linked PR. `priority:` is the only ordering signal.
 - **File through the operator tooling** (raw `gh issue create` bypasses label/board/body enforcement). Body structure is required — stamp, `## Problem`, `## Acceptance criteria`, artifact, length: template and lint rules in the `issue-filing` skill.
 - Self-filed issue → `Closes #N` in the PR. **External-reporter** issue → `Refs #N` (never auto-close on merge; the reporter verifies first).
 - **GitHub does not parse negation.** Never put a closing keyword (`Closes` / `Fixes` / `Resolves`) next to an issue number you are not closing, even in negation. Write `Refs #N` or spell the number out.
