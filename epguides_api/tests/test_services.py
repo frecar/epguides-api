@@ -766,7 +766,7 @@ def test_parse_date_string_century_fix():
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_fetch_csv_returns_empty_on_error(mock_fetch):
     """Test fetch_csv returns empty list on error."""
     mock_fetch.return_value = None
@@ -777,7 +777,7 @@ async def test_fetch_csv_returns_empty_on_error(mock_fetch):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_all_shows_metadata_returns_empty_on_error(mock_fetch):
     """Test get_all_shows_metadata returns empty list on error."""
     mock_fetch.return_value = None
@@ -1223,7 +1223,7 @@ def test_build_show_updates_no_end_date_for_ongoing():
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.epguides._get_show_title", return_value=None)
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_episodes_data_returns_empty_on_error(mock_fetch, mock_get_title):
     """Test get_episodes_data returns empty when both epguides and TVMaze fail."""
     mock_fetch.return_value = None
@@ -1237,7 +1237,7 @@ async def test_get_episodes_data_returns_empty_on_error(mock_fetch, mock_get_tit
 @patch("epguides_api.services.epguides._get_show_title", return_value=None)
 @patch("epguides_api.core.cache.cache_set")
 @patch("epguides_api.core.cache.cache_get", return_value=None)
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_episodes_data_no_csv_url(mock_fetch, mock_cache_get, mock_cache_set, mock_get_title):
     """Test get_episodes_data returns empty when no CSV URL and no TVMaze fallback."""
     from unittest.mock import MagicMock
@@ -1256,7 +1256,7 @@ async def test_get_episodes_data_no_csv_url(mock_fetch, mock_cache_get, mock_cac
 @patch("epguides_api.services.epguides._fetch_tvmaze_episodes")
 @patch("epguides_api.services.epguides._search_tvmaze_by_title")
 @patch("epguides_api.services.epguides._get_show_title")
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_episodes_data_tvmaze_fallback(mock_fetch, mock_get_title, mock_search, mock_episodes):
     """Test get_episodes_data uses TVMaze fallback when epguides fails."""
     mock_fetch.return_value = None
@@ -1512,7 +1512,7 @@ async def test_get_tvmaze_show_data_not_found(mock_get_response, mock_cache_get,
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_maze_id_for_show(mock_fetch):
     """Test get_maze_id_for_show extracts maze ID."""
     from unittest.mock import MagicMock
@@ -1529,7 +1529,7 @@ async def test_get_maze_id_for_show(mock_fetch):
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.epguides._get_show_title", return_value=None)
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_maze_id_for_show_not_found(mock_fetch, mock_get_title):
     """Test get_maze_id_for_show returns None when both epguides and TVMaze fail."""
     mock_fetch.return_value = None
@@ -1542,7 +1542,7 @@ async def test_get_maze_id_for_show_not_found(mock_fetch, mock_get_title):
 @pytest.mark.asyncio
 @patch("epguides_api.services.epguides._search_tvmaze_by_title")
 @patch("epguides_api.services.epguides._get_show_title")
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_maze_id_for_show_tvmaze_fallback(mock_fetch, mock_get_title, mock_search):
     """Test get_maze_id_for_show uses TVMaze fallback when epguides fails."""
     mock_fetch.return_value = None
@@ -1556,7 +1556,7 @@ async def test_get_maze_id_for_show_tvmaze_fallback(mock_fetch, mock_get_title, 
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_show_metadata(mock_fetch):
     """Test get_show_metadata extracts IMDB ID and title."""
     from unittest.mock import MagicMock
@@ -1578,7 +1578,7 @@ async def test_get_show_metadata(mock_fetch):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_show_metadata_not_found(mock_fetch):
     """Test get_show_metadata returns None on error."""
     mock_fetch.return_value = None
@@ -1852,7 +1852,7 @@ def test_parse_date_string_future_century():
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_episodes_data_parses_csv(mock_fetch):
     """Test get_episodes_data parses CSV from epguides page."""
     page_response = MagicMock()
@@ -2020,7 +2020,7 @@ def test_parse_episode_exception_handling():
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_show_metadata_no_imdb_id(mock_fetch):
     """Test get_show_metadata returns None when IMDB ID not found."""
     mock_response = MagicMock()
@@ -2246,7 +2246,7 @@ async def test_cached_decorator_raw_data_return():
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_show_metadata_imdb_without_title(mock_fetch):
     """Test get_show_metadata when IMDB found but no title."""
     mock_response = MagicMock()
@@ -2285,11 +2285,11 @@ def test_parse_date_string_century_correction():
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.epguides._get_catalogue_response")
-async def test_fetch_url_success(mock_download):
+async def test_fetch_catalogue_url_success(mock_download):
     mock_download.return_value = httpx.Response(200)
 
     with patch("epguides_api.services.epguides.mark_upstream_success", new=AsyncMock()) as mark_success:
-        result = await epguides._fetch_url("https://example.com/test")
+        result = await epguides._fetch_catalogue_url("https://example.com/test")
 
     assert result is not None
     assert result.status_code == 200
@@ -2298,11 +2298,11 @@ async def test_fetch_url_success(mock_download):
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.epguides._get_catalogue_response")
-async def test_fetch_url_failure_does_not_mark_upstream_freshness(mock_download):
+async def test_fetch_catalogue_url_failure_does_not_mark_upstream_freshness(mock_download):
     mock_download.side_effect = httpx.ConnectError("unreachable")
 
     with patch("epguides_api.services.epguides.mark_upstream_success", new=AsyncMock()) as mark_success:
-        result = await epguides._fetch_url("https://example.com/test")
+        result = await epguides._fetch_catalogue_url("https://example.com/test")
 
     assert result is None
     mark_success.assert_not_awaited()
@@ -2324,7 +2324,7 @@ async def test_tvmaze_get_success_marks_upstream_freshness(mock_get_response):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_all_shows_metadata_success(mock_fetch):
     """Test get_all_shows_metadata returns data on success."""
     mock_response = MagicMock()
@@ -2384,15 +2384,15 @@ async def test_fetch_tvmaze_episodes_non_200(mock_get_response):
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.epguides._get_catalogue_response")
-async def test_fetch_url_unexpected_error(mock_download):
+async def test_fetch_catalogue_url_unexpected_error(mock_download):
     mock_download.side_effect = RuntimeError("Unexpected internal error")
 
     with pytest.raises(RuntimeError, match="Unexpected internal error"):
-        await epguides._fetch_url("https://example.com/test")
+        await epguides._fetch_catalogue_url("https://example.com/test")
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_fetch_csv_parse_error(mock_fetch):
     """Test fetch_csv handles CSV parse errors gracefully."""
     import csv

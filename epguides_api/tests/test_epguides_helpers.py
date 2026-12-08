@@ -377,7 +377,7 @@ async def test_fetch_tvmaze_episodes_error(mock_get_response):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_show_metadata_no_imdb_id(mock_fetch):
     """Test get_show_metadata returns None when no IMDB ID found."""
     mock_response = MagicMock()
@@ -389,7 +389,7 @@ async def test_get_show_metadata_no_imdb_id(mock_fetch):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_show_metadata_imdb_but_no_title(mock_fetch):
     """Test get_show_metadata with IMDB ID but no title."""
     mock_response = MagicMock()
@@ -404,12 +404,12 @@ async def test_get_show_metadata_imdb_but_no_title(mock_fetch):
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.epguides._get_catalogue_response")
-async def test_fetch_url_records_epguides_success(mock_download):
+async def test_fetch_catalogue_url_records_epguides_success(mock_download):
     mock_download.return_value = httpx.Response(200, content=b"title,directory")
     before_count = UPSTREAM_REQUESTS.labels(source="epguides", outcome="success")._value.get()
     before_age = _histo_count(UPSTREAM_RESPONSE_AGE, source="epguides")
 
-    result = await epguides._fetch_url("https://epguides.com/test")
+    result = await epguides._fetch_catalogue_url("https://epguides.com/test")
 
     assert result is mock_download.return_value
     assert UPSTREAM_REQUESTS.labels(source="epguides", outcome="success")._value.get() == before_count + 1
@@ -426,11 +426,11 @@ async def test_fetch_url_records_epguides_success(mock_download):
     ],
 )
 @patch("epguides_api.services.epguides._get_catalogue_response")
-async def test_fetch_url_records_epguides_failure(mock_download, failure, outcome):
+async def test_fetch_catalogue_url_records_epguides_failure(mock_download, failure, outcome):
     mock_download.side_effect = failure
     before = UPSTREAM_REQUESTS.labels(source="epguides", outcome=outcome)._value.get()
 
-    result = await epguides._fetch_url("https://epguides.com/test")
+    result = await epguides._fetch_catalogue_url("https://epguides.com/test")
 
     assert result is None
     assert UPSTREAM_REQUESTS.labels(source="epguides", outcome=outcome)._value.get() == before + 1
@@ -502,7 +502,7 @@ async def test_tvmaze_get_passes_kwargs_to_client(mock_get_response):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_fetch_csv_records_parse_error(mock_fetch):
     """fetch_csv increments epguides parse_error counter when CSV is malformed."""
     mock_response = MagicMock()
@@ -682,7 +682,7 @@ async def test_catalogue_accepts_identity_at_size_limit(monkeypatch):
         )
 
     with _upstream_transport(handler):
-        response = await epguides._fetch_url("https://www.epguides.com/common/allshows.txt")
+        response = await epguides._fetch_catalogue_url("https://www.epguides.com/common/allshows.txt")
 
     assert response is not None and response.text == "café"
     assert response.content == expected
@@ -697,7 +697,7 @@ async def test_catalogue_stops_after_exceeding_byte_limit(monkeypatch, caplog):
         _upstream_transport(lambda request: httpx.Response(200, stream=body)),
         patch.object(epguides, "mark_upstream_success", new_callable=AsyncMock) as mark_success,
     ):
-        response = await epguides._fetch_url("https://www.epguides.com/common/allshows.txt")
+        response = await epguides._fetch_catalogue_url("https://www.epguides.com/common/allshows.txt")
 
     assert response is None
     assert body.read_count == 2 and body.closed
@@ -716,7 +716,7 @@ async def test_catalogue_rejects_unusable_response_before_reading(status, encodi
         ),
         patch.object(epguides, "mark_upstream_success", new_callable=AsyncMock) as mark_success,
     ):
-        response = await epguides._fetch_url("https://www.epguides.com/common/allshows.txt")
+        response = await epguides._fetch_catalogue_url("https://www.epguides.com/common/allshows.txt")
 
     assert response is None and body.read_count == 0 and body.closed
     mark_success.assert_not_awaited()
@@ -734,7 +734,7 @@ async def test_catalogue_redirects_leave_intermediate_bodies_unread(caplog):
         return httpx.Response(302, headers={"Location": "/c"}, stream=second)
 
     with _upstream_transport(handler, max_redirects=1):
-        assert await epguides._fetch_url("https://www.epguides.com/a") is None
+        assert await epguides._fetch_catalogue_url("https://www.epguides.com/a") is None
 
     assert all(body.read_count == 0 and body.closed for body in (first, second))
     assert "epguides response exceeded the 1-redirect limit" in caplog.text
@@ -849,7 +849,7 @@ async def test_tvmaze_rejects_unusable_response_and_closes_stream(monkeypatch, k
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_fetch_csv_treats_empty_body_as_upstream_unavailable(mock_fetch):
     """HTTP 200 with a zero-byte body — the epguides CSV endpoint's
     documented sick-mode (issue #253) — must return [] and record an
@@ -871,7 +871,7 @@ async def test_fetch_csv_treats_empty_body_as_upstream_unavailable(mock_fetch):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_fetch_csv_treats_whitespace_only_body_as_empty(mock_fetch):
     """Whitespace-only body (e.g. just a trailing newline) is also treated
     as empty — csv.reader would otherwise return [] with no signal that
@@ -892,12 +892,12 @@ async def test_fetch_csv_treats_whitespace_only_body_as_empty(mock_fetch):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
-async def test_fetch_csv_records_timeout_only_via_fetch_url(mock_fetch):
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
+async def test_fetch_csv_records_timeout_only_via_fetch_catalogue_url(mock_fetch):
     """The 'silent hang' upstream behaviour shows up as an httpx
-    TimeoutException inside `_fetch_url`, which then returns None.
+    TimeoutException inside `_fetch_catalogue_url`, which then returns None.
     fetch_csv must not record an additional empty_response in that path —
-    the timeout counter is already incremented by `_fetch_url`. This pins
+    the timeout counter is already incremented by `_fetch_catalogue_url`. This pins
     the contract so we don't double-count."""
     mock_fetch.return_value = None
 
@@ -924,7 +924,7 @@ _VIEWPORT_HTML_BODY = (
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_fetch_csv_rejects_html_body_masquerading_as_csv(mock_fetch):
     """HTTP 200 returning the HTML show page (or an error page) instead of
     CSV — the exact source of #298. Without this guard csv.reader parses the
@@ -948,7 +948,7 @@ async def test_fetch_csv_rejects_html_body_masquerading_as_csv(mock_fetch):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_fetch_csv_parses_valid_csv_normally(mock_fetch):
     """Sanity counterpart: a real CSV body is parsed into rows and is NOT
     misclassified as HTML by the masquerade guard."""
@@ -1053,9 +1053,9 @@ def test_is_integer_token_variants():
 @patch("epguides_api.services.epguides._search_tvmaze_by_title")
 @patch("epguides_api.services.epguides._get_show_title")
 @patch("epguides_api.services.epguides.fetch_csv")
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_episodes_data_silent_hang_falls_back_via_show_page_maze_id(
-    mock_fetch_url,
+    mock_fetch_catalogue_url,
     mock_fetch_csv,
     mock_get_title,
     mock_search,
@@ -1065,13 +1065,13 @@ async def test_get_episodes_data_silent_hang_falls_back_via_show_page_maze_id(
 ):
     """Reproduces issue #253: show page returns HTML with a usable
     maze_id, but the CSV endpoint silently hangs (httpx times out →
-    _fetch_url returns None → fetch_csv returns []). The fallback must
+    _fetch_catalogue_url returns None → fetch_csv returns []). The fallback must
     engage and prefer the maze_id we already scraped from the show page
     over the fuzzy title-based TVMaze search."""
     show_page_resp = MagicMock()
     show_page_resp.status_code = 200
     show_page_resp.text = '<html><body><a href="exportToCSVmaze.asp?maze=12345">Export CSV</a></body></html>'
-    mock_fetch_url.return_value = show_page_resp
+    mock_fetch_catalogue_url.return_value = show_page_resp
 
     mock_fetch_csv.return_value = []
 
@@ -1102,9 +1102,9 @@ async def test_get_episodes_data_silent_hang_falls_back_via_show_page_maze_id(
 @patch("epguides_api.services.epguides._search_tvmaze_by_title")
 @patch("epguides_api.services.epguides._get_show_title")
 @patch("epguides_api.services.epguides.fetch_csv")
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_get_episodes_data_silent_hang_falls_back_via_title_when_no_maze_id(
-    mock_fetch_url,
+    mock_fetch_catalogue_url,
     mock_fetch_csv,
     mock_get_title,
     mock_search,
@@ -1118,7 +1118,7 @@ async def test_get_episodes_data_silent_hang_falls_back_via_title_when_no_maze_i
     show_page_resp = MagicMock()
     show_page_resp.status_code = 200
     show_page_resp.text = '<html><body><a href="exportToCSV.asp?rage=99">Export CSV</a></body></html>'
-    mock_fetch_url.return_value = show_page_resp
+    mock_fetch_catalogue_url.return_value = show_page_resp
 
     mock_fetch_csv.return_value = []
 
@@ -1145,8 +1145,10 @@ async def test_get_episodes_data_silent_hang_falls_back_via_title_when_no_maze_i
 @pytest.mark.asyncio
 @patch("epguides_api.core.cache.cache_set", new_callable=AsyncMock)
 @patch("epguides_api.core.cache.cache_get", new_callable=AsyncMock, return_value=None)
-@patch("epguides_api.services.epguides._fetch_url", new_callable=AsyncMock, return_value=None)
-async def test_get_episodes_data_uses_distinct_raw_cache_key(_mock_fetch_url, mock_cache_get, _mock_cache_set):
+@patch("epguides_api.services.epguides._fetch_catalogue_url", new_callable=AsyncMock, return_value=None)
+async def test_get_episodes_data_uses_distinct_raw_cache_key(
+    _mock_fetch_catalogue_url, mock_cache_get, _mock_cache_set
+):
     """The raw (unvalidated) episode-dict cache must live under a DISTINCT
     key namespace from the model-validated ``episodes:`` cache (#298).
 
