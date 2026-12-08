@@ -36,7 +36,7 @@ async def test_close_redis_pool():
 
     with patch.object(cache, "_redis_client", mock_client), patch.object(cache, "_redis_pool", mock_pool):
         await cache.close_redis_pool()
-        mock_client.close.assert_called_once()
+        mock_client.aclose.assert_called_once()
         mock_pool.disconnect.assert_called_once()
 
 
