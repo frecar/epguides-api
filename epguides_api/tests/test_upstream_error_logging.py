@@ -39,7 +39,7 @@ def _only_record(caplog: pytest.LogCaptureFixture, level: int) -> logging.LogRec
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_catalogue_with_html_body_is_rejected_naming_missing_columns(mock_fetch, caplog):
     mock_fetch.return_value = _response("<!DOCTYPE html><html><body>maintenance</body></html>")
 
@@ -56,7 +56,7 @@ async def test_catalogue_with_html_body_is_rejected_naming_missing_columns(mock_
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url")
+@patch("epguides_api.services.epguides._fetch_catalogue_url")
 async def test_catalogue_without_directory_column_names_it(mock_fetch, caplog):
     mock_fetch.return_value = _response("title,network\nBreaking Bad,AMC\n")
 
@@ -69,7 +69,7 @@ async def test_catalogue_without_directory_column_names_it(mock_fetch, caplog):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url", new_callable=AsyncMock, return_value=None)
+@patch("epguides_api.services.epguides._fetch_catalogue_url", new_callable=AsyncMock, return_value=None)
 async def test_catalogue_fetch_failure_states_consequence(mock_fetch, caplog):
     with caplog.at_level(logging.WARNING):
         assert await inspect.unwrap(epguides.get_all_shows_metadata)() == []
@@ -89,7 +89,7 @@ async def test_epguides_timeout_log_names_url_and_setting(caplog):
         caplog.at_level(logging.WARNING),
         patch.object(epguides, "_get_catalogue_response", side_effect=httpx.ReadTimeout("slow")),
     ):
-        assert await epguides._fetch_url(url) is None
+        assert await epguides._fetch_catalogue_url(url) is None
 
     record = _only_record(caplog, logging.WARNING)
     assert record.getMessage().startswith("epguides.com request timed out after ")
@@ -104,7 +104,7 @@ async def test_epguides_http_status_log_carries_status_code(caplog):
     error = httpx.HTTPStatusError("404", request=request, response=httpx.Response(404, request=request))
 
     with caplog.at_level(logging.WARNING), patch.object(epguides, "_get_catalogue_response", side_effect=error):
-        assert await epguides._fetch_url(url) is None
+        assert await epguides._fetch_catalogue_url(url) is None
 
     record = _only_record(caplog, logging.WARNING)
     assert record.getMessage() == f"epguides.com returned HTTP 404 for {url}"
@@ -119,7 +119,7 @@ async def test_epguides_connect_error_log_names_url(caplog):
         caplog.at_level(logging.WARNING),
         patch.object(epguides, "_get_catalogue_response", side_effect=httpx.ConnectError("dns")),
     ):
-        assert await epguides._fetch_url(url) is None
+        assert await epguides._fetch_catalogue_url(url) is None
 
     assert _only_record(caplog, logging.WARNING).getMessage() == (
         f"epguides.com unreachable (connection or DNS failure) for {url}: dns"
@@ -134,7 +134,7 @@ async def test_unexpected_epguides_failure_logs_type_and_traceback(caplog):
         caplog.at_level(logging.ERROR),
         patch.object(epguides, "_get_catalogue_response", side_effect=httpx.RemoteProtocolError("boom")),
     ):
-        assert await epguides._fetch_url(url) is None
+        assert await epguides._fetch_catalogue_url(url) is None
 
     record = _only_record(caplog, logging.ERROR)
     assert record.getMessage() == f"Unexpected RemoteProtocolError fetching {url} from epguides.com: boom"
@@ -234,7 +234,7 @@ async def test_wrongly_shaped_tvmaze_search_payload_names_title(mock_get, caplog
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url", new_callable=AsyncMock, return_value=None)
+@patch("epguides_api.services.epguides._fetch_catalogue_url", new_callable=AsyncMock, return_value=None)
 async def test_show_page_failure_names_show_and_url(mock_fetch, caplog):
     with caplog.at_level(logging.WARNING):
         assert await inspect.unwrap(epguides.get_show_metadata)("nosuchshow") is None
@@ -248,7 +248,7 @@ async def test_show_page_failure_names_show_and_url(mock_fetch, caplog):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.epguides._fetch_url", new_callable=AsyncMock, return_value=None)
+@patch("epguides_api.services.epguides._fetch_catalogue_url", new_callable=AsyncMock, return_value=None)
 @patch("epguides_api.services.epguides._get_show_title", new_callable=AsyncMock, return_value=None)
 async def test_no_episode_source_log_names_show(mock_title, mock_fetch, caplog):
     with caplog.at_level(logging.WARNING):

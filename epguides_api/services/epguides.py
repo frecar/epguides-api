@@ -169,7 +169,7 @@ async def _get_catalogue_response(client: httpx.AsyncClient, url: str) -> httpx.
     raise CatalogueRedirectLimitExceeded(request, client.max_redirects)
 
 
-async def _fetch_url(url: str) -> httpx.Response | None:
+async def _fetch_catalogue_url(url: str) -> httpx.Response | None:
     """
     Fetch URL with standard timeout and error handling.
 
@@ -287,7 +287,7 @@ async def fetch_csv(url: str) -> list[list[str]]:
     this guard ``csv.reader`` parses the markup line-by-line and HTML fragments
     leak into episode fields. Recorded as the ``parse_error`` outcome.
     """
-    response = await _fetch_url(url)
+    response = await _fetch_catalogue_url(url)
     if not response:
         return []
 
@@ -339,7 +339,7 @@ async def get_all_shows_metadata() -> list[dict[str, str]]:
     Cached for 30 days (new shows added infrequently).
     """
     url = f"{EPGUIDES_BASE_URL}/common/allshows.txt"
-    response = await _fetch_url(url)
+    response = await _fetch_catalogue_url(url)
 
     if not response or response.status_code != 200:
         logger.warning(
@@ -752,7 +752,7 @@ async def get_episodes_data(show_id: str) -> list[dict[str, Any]]:
         Returns empty list if both sources fail.
     """
     url = f"{EPGUIDES_BASE_URL}/{show_id}"
-    response = await _fetch_url(url)
+    response = await _fetch_catalogue_url(url)
 
     show_page_maze_id: str | None = None
 
@@ -991,7 +991,7 @@ async def get_maze_id_for_show(show_id: str) -> str | None:
         TVMaze show ID or None if not found.
     """
     url = f"{EPGUIDES_BASE_URL}/{show_id}"
-    response = await _fetch_url(url)
+    response = await _fetch_catalogue_url(url)
 
     if response and response.status_code == 200:
         _, _, maze_id = _extract_csv_url_and_maze_id(response.text)
@@ -1094,7 +1094,7 @@ async def get_show_metadata(show_id: str) -> tuple[str, str] | None:
         Tuple of (imdb_id, title) or None if not found.
     """
     url = f"{EPGUIDES_BASE_URL}/{show_id}"
-    response = await _fetch_url(url)
+    response = await _fetch_catalogue_url(url)
 
     if not response or response.status_code != 200:
         logger.warning(
