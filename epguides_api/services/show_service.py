@@ -16,7 +16,6 @@ from datetime import UTC, date, datetime, timedelta
 from time import monotonic
 from typing import Any, NamedTuple
 
-import orjson
 from redis.exceptions import RedisError
 
 from epguides_api.core.cache import (
@@ -29,6 +28,8 @@ from epguides_api.core.cache import (
     cache_hget,
     cache_set,
     cached,
+    decode_cache_value,
+    encode_cache_value,
     extend_cache_ttl,
     get_redis,
 )
@@ -158,9 +159,9 @@ async def _get_all_shows_raw() -> list[dict[str, Any]]:
     cached_data = await cache_get(cache_key)
     if cached_data:
         try:
-            result: list[dict[str, Any]] = orjson.loads(cached_data)
+            result: list[dict[str, Any]] = decode_cache_value(cached_data)
             return result
-        except orjson.JSONDecodeError as e:
+        except json.JSONDecodeError as e:
             logger.warning("Corrupted JSON in cache %s: %s", cache_key, e)
 
     raw_data = await epguides.get_all_shows_metadata()
@@ -168,7 +169,7 @@ async def _get_all_shows_raw() -> list[dict[str, Any]]:
         logger.warning("No show data returned from epguides — upstream may be down")
         return []
     shows: list[dict[str, Any]] = [_map_csv_row_to_dict(row) for row in raw_data]
-    await cache_set(cache_key, orjson.dumps(shows).decode(), TTL_30_DAYS)
+    await cache_set(cache_key, encode_cache_value(shows), TTL_30_DAYS)
     logger.debug("Cached %d shows from epguides", len(shows))
     return shows
 
