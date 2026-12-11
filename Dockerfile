@@ -7,6 +7,7 @@ WORKDIR /build
 
 ARG OS_SECURITY_EPOCH
 RUN : "${OS_SECURITY_EPOCH:?OS_SECURITY_EPOCH build-arg is required}" \
+    && sed -i 's|^URIs: http://|URIs: https://|' /etc/apt/sources.list.d/debian.sources \
     && apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     libc-dev \
@@ -36,6 +37,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 ARG OS_SECURITY_EPOCH
 RUN : "${OS_SECURITY_EPOCH:?OS_SECURITY_EPOCH build-arg is required}" \
+    && sed -i 's|^URIs: http://|URIs: https://|' /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*

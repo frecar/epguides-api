@@ -5,6 +5,10 @@ Tests Redis cache operations, decorators, and helpers.
 """
 
 import asyncio
+import dataclasses
+import datetime
+import enum
+import json
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -837,3 +841,79 @@ def test_redis_timeouts_must_be_positive(name: str, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv(name, "0")
     with pytest.raises(ValidationError, match=name):
         Settings()
+
+
+class _Season(enum.Enum):
+    FIRST = 1
+
+
+@dataclasses.dataclass
+class _Entry:
+    title: str
+    number: int
+
+
+def test_cache_values_round_trip_through_json():
+    value = [{"title": "Ünïcode — title", "number": 7, "air_date": None, "tags": ["a", "b"], "ratio": 0.5}]
+
+    encoded = cache.encode_cache_value(value)
+
+    assert cache.decode_cache_value(encoded) == value
+    assert cache.decode_cache_value(encoded.encode()) == value
+    assert "Ünïcode" in encoded
+    assert " " not in encoded.replace("Ünïcode — title", "")
+
+
+def test_cache_values_encode_the_types_orjson_used_to_handle():
+    identifier = uuid4()
+    moment = datetime.datetime(2026, 12, 11, 20, 30, tzinfo=datetime.UTC)
+
+    decoded = cache.decode_cache_value(
+        cache.encode_cache_value(
+            {"id": identifier, "at": moment, "on": moment.date(), "season": _Season.FIRST, "entry": _Entry("x", 2)}
+        )
+    )
+
+    assert decoded == {
+        "id": str(identifier),
+        "at": moment.isoformat(),
+        "on": moment.date().isoformat(),
+        "season": 1,
+        "entry": {"title": "x", "number": 2},
+    }
+
+
+def test_unserializable_cache_value_names_the_offending_type():
+    with pytest.raises(cache.UnserializableCacheValue, match="cache value of type object is not JSON serializable"):
+        cache.encode_cache_value({"handle": object()})
+
+
+def test_corrupted_cache_value_raises_json_decode_error():
+    with pytest.raises(json.JSONDecodeError):
+        cache.decode_cache_value("{not json")
+
+
+@pytest.mark.asyncio
+async def test_cache_decorator_serves_the_value_it_stored():
+    stored: dict[str, str] = {}
+
+    async def fake_get(key):
+        return stored.get(key)
+
+    async def fake_set(key, value, ttl):
+        stored[key] = value
+
+    calls = []
+
+    @cache.cache(ttl_seconds=60, key_prefix="roundtrip")
+    async def fetch(key):
+        calls.append(key)
+        return {"key": key, "episodes": [1, 2, 3]}
+
+    with patch.object(cache, "cache_get", fake_get), patch.object(cache, "cache_set", fake_set):
+        first = await fetch("abc")
+        second = await fetch("abc")
+
+    assert first == second == {"key": "abc", "episodes": [1, 2, 3]}
+    assert calls == ["abc"]
+    assert list(stored) == ["roundtrip:abc"]
