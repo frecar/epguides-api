@@ -4,6 +4,7 @@ Unit tests for service functions.
 Tests business logic independently of HTTP layer.
 """
 
+import json
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -539,10 +540,8 @@ async def test_search_keeps_last_good_catalogue_until_expiry(monkeypatch):
 @patch("epguides_api.services.epguides.get_all_shows_metadata")
 async def test_get_all_shows_raw_cache_hit(mock_get_metadata, mock_cache_set, mock_cache_get):
     """Test _get_all_shows_raw with cache hit."""
-    import orjson
-
     cached_data = [{"epguides_key": "test", "title": "Cached Show"}]
-    mock_cache_get.return_value = orjson.dumps(cached_data).decode()
+    mock_cache_get.return_value = json.dumps(cached_data)
 
     result = await show_service._get_all_shows_raw()
 

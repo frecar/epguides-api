@@ -6,15 +6,19 @@ and falls back gracefully on errors.
 """
 
 import asyncio
+import dataclasses
+import datetime
+import enum
+import json
 import logging
 import re
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Coroutine
 from functools import wraps
 from threading import Lock
 from typing import Any, ParamSpec, TypeVar, cast
 
-import orjson
 from pydantic import ValidationError
 from redis.asyncio import ConnectionPool, Redis
 from redis.exceptions import RedisError
@@ -23,6 +27,33 @@ from epguides_api.core.config import settings
 from epguides_api.core.metrics import record_cache_hit, record_cache_miss, update_cache_age_gauge
 
 logger = logging.getLogger(__name__)
+
+
+class UnserializableCacheValue(TypeError):
+    def __init__(self, value: object) -> None:
+        super().__init__(f"cache value of type {type(value).__name__} is not JSON serializable")
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, datetime.datetime | datetime.date | datetime.time):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, enum.Enum):
+        return value.value
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)
+    raise UnserializableCacheValue(value)
+
+
+def encode_cache_value(value: Any) -> str:
+    """Serialize a cache entry as compact UTF-8 JSON; raises TypeError or ValueError when it is not JSON-able."""
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=_json_default)
+
+
+def decode_cache_value(raw: str | bytes) -> Any:
+    """Parse a cache entry written by ``encode_cache_value``; raises ``json.JSONDecodeError`` when corrupted."""
+    return json.loads(raw)
 
 
 TTL_7_DAYS = 86400 * 7
@@ -303,16 +334,16 @@ def cache(
             if cached:
                 try:
                     record_cache_hit(cache_key)
-                    return orjson.loads(cached)  # type: ignore[no-any-return]
-                except orjson.JSONDecodeError as exc:
+                    return decode_cache_value(cached)  # type: ignore[no-any-return]
+                except json.JSONDecodeError as exc:
                     logger.warning("Corrupted JSON in cache %s: %s", cache_key, exc)
 
             record_cache_miss(cache_key)
             result = await func(*args, **kwargs)
             if result:
                 try:
-                    encoded = orjson.dumps(result).decode()
-                except orjson.JSONEncodeError as exc:
+                    encoded = encode_cache_value(result)
+                except (TypeError, ValueError) as exc:
                     logger.warning("Could not encode cache value for %s: %s", cache_key, exc)
                 else:
                     await cache_set(cache_key, encoded, ttl_seconds)
@@ -368,14 +399,14 @@ def cached(
             cached_data = await cache_get(cache_key)
             if cached_data:
                 try:
-                    data = orjson.loads(cached_data)
+                    data = decode_cache_value(cached_data)
                     record_cache_hit(cache_key)
                     if model:
                         if is_list:
                             return [model(**item) for item in data]  # type: ignore[return-value]
                         return model(**data) if data else None  # type: ignore[return-value]
                     return data  # type: ignore[no-any-return]
-                except orjson.JSONDecodeError as e:
+                except json.JSONDecodeError as e:
                     logger.warning("Corrupted JSON in cache %s: %s", cache_key, e)
                 except (ValidationError, TypeError) as e:
                     logger.warning("Cache validation error for %s: %s", cache_key, e)
@@ -393,11 +424,11 @@ def cached(
                 if model:
                     if is_list:
                         items = list(result)  # type: ignore[call-overload]
-                        serialized = orjson.dumps([i.model_dump(mode="json") for i in items]).decode()
+                        serialized = encode_cache_value([i.model_dump(mode="json") for i in items])
                     else:
                         serialized = result.model_dump_json()  # type: ignore[attr-defined]
                 else:
-                    serialized = orjson.dumps(result).decode()
+                    serialized = encode_cache_value(result)
 
                 await cache_set(cache_key, serialized, final_ttl)
 
