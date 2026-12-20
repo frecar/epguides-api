@@ -17,9 +17,9 @@ from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from epguides_api.api.endpoints import discovery, mcp, shows
+from epguides_api.api.endpoints import discovery, landing, mcp, shows
 from epguides_api.core.cache import (
     close_redis_pool,
     get_cache_stats,
@@ -293,11 +293,21 @@ async def internal_error_handler(
 app.include_router(shows.router, prefix="/shows", tags=["Shows"])
 app.include_router(mcp.router, tags=["MCP"])
 app.include_router(discovery.router, include_in_schema=False)
+app.include_router(landing.router, include_in_schema=False)
 
 
 @app.get("/", include_in_schema=False)
-def root_index() -> dict[str, str]:
-    """Return a terminal API index for browsers and seconds_since_process_start probes."""
+def root_index(request: Request) -> Response:
+    """Serve the HTML landing page to browsers and the JSON status index to every other client."""
+    if landing.prefers_html(request.headers.get("accept", "")):
+        return HTMLResponse(
+            landing.render_landing_html(request.app.openapi(), landing.MCP_TOOLS, VERSION),
+            headers={"Vary": "Accept"},
+        )
+    return JSONResponse(root_status(), headers={"Vary": "Accept"})
+
+
+def root_status() -> dict[str, str]:
     return {
         "status": "ok",
         "service": "epguides-api",
