@@ -18,6 +18,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 
 from epguides_api.core import cache
+from epguides_api.tests.conftest import skip_or_fail_without_redis
 
 
 @pytest.fixture(autouse=True)
@@ -725,7 +726,7 @@ async def test_shared_success_write_does_not_replace_a_newer_redis_timestamp():
     try:
         await redis.ping()
     except RedisError:
-        pytest.skip("Redis is unavailable")
+        skip_or_fail_without_redis("Redis is unavailable")
 
     source = str(uuid4())
     key = cache._UPSTREAM_LAST_SUCCESS_KEY.format(source=source)
