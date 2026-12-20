@@ -35,7 +35,7 @@ class RedisRequiredInCi(AssertionError):
 
 def skip_or_fail_without_redis(reason: str) -> None:
     """Skip locally when Redis is absent, but fail on CI where the service is provisioned."""
-    if os.environ.get("CI") == "true":
+    if os.environ.get("CI", "").lower() not in {"", "0", "false"}:
         raise RedisRequiredInCi(os.environ.get("REDIS_HOST", "localhost"), os.environ.get("REDIS_PORT", "6379"))
     pytest.skip(reason)
 
