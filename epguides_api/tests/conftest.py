@@ -23,6 +23,23 @@ from epguides_api.core.cache import close_redis_pool  # noqa: E402
 from epguides_api.main import app  # noqa: E402
 
 
+class RedisRequiredInCi(AssertionError):
+    """The CI Redis service was not reachable, so the cache tests would have been skipped."""
+
+    def __init__(self, host: str, port: str) -> None:
+        super().__init__(
+            f"Redis at {host}:{port} is unreachable in CI; the Test job provisions a redis service and "
+            "REDIS_HOST/REDIS_PORT must point at it. Cache tests must run in CI, not skip."
+        )
+
+
+def skip_or_fail_without_redis(reason: str) -> None:
+    """Skip locally when Redis is absent, but fail on CI where the service is provisioned."""
+    if os.environ.get("CI") == "true":
+        raise RedisRequiredInCi(os.environ.get("REDIS_HOST", "localhost"), os.environ.get("REDIS_PORT", "6379"))
+    pytest.skip(reason)
+
+
 @pytest.fixture(autouse=True)
 def show_catalogue_available() -> Iterator[AsyncMock]:
     """Treat the upstream show catalogue as reachable unless a test says otherwise."""

@@ -20,6 +20,7 @@ from redis.exceptions import RedisError
 
 from epguides_api.main import app
 from epguides_api.models.schemas import EpisodeSchema, SeasonSchema, create_show_schema
+from epguides_api.tests.conftest import skip_or_fail_without_redis
 
 PERF_TARGET_MS = 20
 PERF_LIMIT_MS = 50
@@ -360,7 +361,7 @@ def assert_live_performance(elapsed_ms: float, endpoint: str, cached: bool = Tru
 async def test_live_perf_health_cache(live_client):
     """[LIVE] Test /health/cache with real Redis."""
     if not await redis_available():
-        pytest.skip("Redis not available")
+        skip_or_fail_without_redis("Redis not available")
 
     elapsed = await measure_endpoint(live_client, "GET", "/health/cache")
     assert_live_performance(elapsed, "GET /health/cache (live)")
@@ -370,7 +371,7 @@ async def test_live_perf_health_cache(live_client):
 async def test_live_perf_cache_operations():
     """[LIVE] Test raw Redis cache operation performance."""
     if not await redis_available():
-        pytest.skip("Redis not available")
+        skip_or_fail_without_redis("Redis not available")
 
     from epguides_api.core.cache import cache_delete, cache_get, cache_set
 
@@ -395,7 +396,7 @@ async def test_live_perf_cache_operations():
 async def test_live_perf_cached_vs_uncached():
     """[LIVE] Compare cached vs uncached response times."""
     if not await redis_available():
-        pytest.skip("Redis not available")
+        skip_or_fail_without_redis("Redis not available")
 
     from epguides_api.core.cache import cache_delete, cache_get, cache_set
 
@@ -424,7 +425,7 @@ async def test_live_perf_cached_vs_uncached():
 async def test_live_perf_hash_operations():
     """[LIVE] Test Redis hash operations (used for O(1) show lookups)."""
     if not await redis_available():
-        pytest.skip("Redis not available")
+        skip_or_fail_without_redis("Redis not available")
 
     from epguides_api.core.cache import cache_hget, get_redis
 
