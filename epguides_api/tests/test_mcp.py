@@ -4,12 +4,15 @@ MCP server tests.
 Tests the Model Context Protocol server implementation.
 """
 
+import json
+from datetime import date
 from unittest.mock import patch
 
 import pytest
 
+from epguides_api.core.config import settings
 from epguides_api.mcp.server import MCPServer
-from epguides_api.models.schemas import create_show_schema
+from epguides_api.models.schemas import EpisodeSchema, create_show_schema
 
 
 @pytest.fixture
@@ -614,3 +617,31 @@ async def test_resources_read_execution_error(mock_get_all, mcp_server):
     }
     response = await mcp_server.handle_request(request)
     assert "error" in response
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "season", "released", "suffix"),
+    [
+        ("get_episodes", 2, True, "?season=2&episode=3"),
+        ("get_latest_episode", 2, True, "?season=2&episode=3"),
+        ("get_next_episode", 2, False, "?season=2&episode=3"),
+        ("get_episodes", 0, True, ""),
+    ],
+)
+@patch("epguides_api.mcp.server.show_service.get_episodes")
+async def test_episode_results_carry_a_citable_url(mock_get_episodes, mcp_server, tool, season, released, suffix):
+    mock_get_episodes.return_value = [
+        EpisodeSchema(season=season, number=3, title="Third", release_date=date(2020, 1, 1), is_released=released)
+    ]
+    response = await mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": {"epguides_key": "The Office"}},
+        }
+    )
+    payload = json.loads(response["result"]["content"][0]["text"])
+    episode = payload[0] if isinstance(payload, list) else payload
+    assert episode["api_self_url"] == f"{settings.API_BASE_URL.rstrip('/')}/shows/office/episodes{suffix}"

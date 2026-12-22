@@ -8,7 +8,7 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from epguides_api.mcp.server import MCPServer
 from epguides_api.models.mcp_schemas import JSONRPCRequest
@@ -55,7 +55,9 @@ async def mcp_endpoint(
             },
         ),
     ],
-) -> JSONResponse:
+) -> Response:
+    if request.id is None and request.method.startswith("notifications/"):
+        return Response(status_code=status.HTTP_202_ACCEPTED)
     try:
         body = request.model_dump(exclude_none=True)
         response = await _mcp_server.handle_request(body)
