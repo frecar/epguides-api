@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from epguides_api.core.config import settings
 from epguides_api.core.constants import MCP_PROTOCOL_VERSION, VERSION
 from epguides_api.exceptions import (
     IMDB_ID_EXAMPLE,
@@ -255,6 +256,14 @@ _TOOLS = [
 ]
 
 
+def _episode_result(epguides_key: str, episode: EpisodeSchema) -> dict[str, Any]:
+    """Serialize an episode with the citable REST URL that returns it."""
+    url = f"{settings.API_BASE_URL.rstrip('/')}/shows/{show_service.normalize_show_id(epguides_key)}/episodes"
+    if episode.season >= 1:
+        url = f"{url}?season={episode.season}&episode={episode.number}"
+    return {**episode.model_dump(), "api_self_url": url}
+
+
 class MCPServer:
     """
     MCP server for Epguides API.
@@ -281,6 +290,7 @@ class MCPServer:
 
         handlers = {
             "initialize": self._handle_initialize,
+            "ping": self._handle_ping,
             "resources/list": self._handle_resources_list,
             "resources/read": self._handle_resource_read,
             "tools/list": self._handle_tools_list,
@@ -312,6 +322,10 @@ class MCPServer:
                 "serverInfo": {"name": "epguides-api", "version": VERSION},
             }
         )
+
+    async def _handle_ping(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Answer the MCP liveness ping."""
+        return self._success({})
 
     async def _handle_resources_list(self, params: dict[str, Any]) -> dict[str, Any]:
         """List available MCP resources."""
@@ -479,7 +493,7 @@ class MCPServer:
             if llm_result is not None:
                 episodes = [EpisodeSchema(**ep) for ep in llm_result]
 
-        result = [ep.model_dump() for ep in episodes]
+        result = [_episode_result(parsed.epguides_key, ep) for ep in episodes]
         return self._success(self._text_content(json.dumps(result, indent=2, default=str)))
 
     async def _tool_get_next_episode(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -489,7 +503,9 @@ class MCPServer:
 
         for ep in episodes:
             if not ep.is_released and ep.title:
-                return self._success(self._text_content(json.dumps(ep.model_dump(), indent=2, default=str)))
+                return self._success(
+                    self._text_content(json.dumps(_episode_result(parsed.epguides_key, ep), indent=2, default=str))
+                )
 
         raise NoUpcomingEpisodeError(parsed.epguides_key)
 
@@ -503,7 +519,9 @@ class MCPServer:
             raise NoReleasedEpisodeError(parsed.epguides_key)
 
         last_ep = released[-1]
-        return self._success(self._text_content(json.dumps(last_ep.model_dump(), indent=2, default=str)))
+        return self._success(
+            self._text_content(json.dumps(_episode_result(parsed.epguides_key, last_ep), indent=2, default=str))
+        )
 
     async def _tool_get_seasons(self, args: dict[str, Any]) -> dict[str, Any]:
         """Get all seasons for a show with posters and summaries."""

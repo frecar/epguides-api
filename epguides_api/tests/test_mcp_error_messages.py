@@ -166,7 +166,7 @@ async def test_unknown_method_lists_supported_methods():
 
     assert response["error"]["code"] == -32601
     assert response["error"]["message"] == (
-        "Method not found: 'prompts/list'. Supported methods: initialize, resources/list, resources/read, "
+        "Method not found: 'prompts/list'. Supported methods: initialize, ping, resources/list, resources/read, "
         "tools/list, tools/call."
     )
 

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "no.frecar.epguides/epguides-api",
+  "title": "Epguides API",
+  "description": "TV shows, season episode lists and next air dates. Read-only, no API key.",
+  "version": "1.0.0",
+  "repository": {
+    "url": "https://github.com/frecar/epguides-api",
+    "source": "github"
+  },
+  "websiteUrl": "https://epguides.frecar.no",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://epguides.frecar.no/mcp"
+    }
+  ]
+}
