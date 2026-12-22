@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       - name: Private reference check
         run: bash scripts/check-no-internal-refs.sh
@@ -46,13 +48,29 @@ jobs:
           enable-cache: true
           prune-cache: true
 
+      - name: Did a dependency lockfile change?
+        id: osv-scope
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          changed=true
+          if [ "$EVENT" != workflow_dispatch ] && files="$(git diff --name-only "${GROUP_BASE:-HEAD^1}" HEAD)"; then
+            grep -Eq '(^|/)(uv\.lock|package-lock\.json|\.osv-scanner\.toml)$' <<<"$files" || changed=false
+          fi
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+          echo "OSV scan on this change: ${changed}. The daily scheduled audit scans every lockfile."
       - name: Export deps to requirements.txt (third-party only)
+        if: ${{ steps.osv-scope.outputs.changed == 'true' }}
         run: uv export --frozen --no-dev --no-emit-project --output-file=/tmp/requirements-audit.txt
 
       - name: Audit
+        if: ${{ steps.osv-scope.outputs.changed == 'true' }}
         run: uvx pip-audit --strict --desc --require-hashes -r /tmp/requirements-audit.txt
 
       - name: Security audit (OSV-Scanner)
+        if: ${{ steps.osv-scope.outputs.changed == 'true' }}
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
         with:
           scan-args: |-
