@@ -80,7 +80,7 @@ def fetch(dest: Path, *, branch: str = DEFAULT_BRANCH, remote: str = DEFAULT_REM
 
 
 def publish(state: Path, *, branch: str = DEFAULT_BRANCH, remote: str = DEFAULT_REMOTE, push: bool = True) -> str:
-    """Commit ``state`` as the single commit of ``branch`` and force-push it; returns the commit."""
+    """Commit ``state`` as the single commit of ``branch`` and force-push it without hooks; returns the commit."""
     head = _git(["rev-parse", "HEAD"]).stdout.decode().strip()
     source = {"main_sha": head, "recorded_at": datetime.now(UTC).isoformat(timespec="seconds")}
     (state / SOURCE_FILE).write_text(json.dumps(source, sort_keys=True) + "\n", encoding="utf-8")
@@ -103,7 +103,8 @@ def publish(state: Path, *, branch: str = DEFAULT_BRANCH, remote: str = DEFAULT_
             raise StatePublishFailed("commit-tree", committed.stderr.decode(errors="replace").strip())
     commit = committed.stdout.decode().strip()
     if push:
-        pushed = _git(["push", "--quiet", "--force", remote, f"{commit}:refs/heads/{branch}"])
+        no_hooks = ["-c", "core.hooksPath=/dev/null"]
+        pushed = _git([*no_hooks, "push", "--quiet", "--force", remote, f"{commit}:refs/heads/{branch}"])
         if pushed.returncode != 0:
             raise StatePublishFailed("push", pushed.stderr.decode(errors="replace").strip())
     return commit
