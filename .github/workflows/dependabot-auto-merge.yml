@@ -60,13 +60,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh pr list --author "app/dependabot" --state open \
+          set -euo pipefail
+          behind=$(gh pr list --author "app/dependabot" --state open \
             --json number,autoMergeRequest,mergeStateStatus \
-            | jq -r '.[] | select(.autoMergeRequest != null and .mergeStateStatus == "BEHIND") | .number' \
-            | while read -r pr; do
-                echo "Rebasing behind-main PR #$pr"
-                gh pr update-branch "$pr" || echo "  (update-branch failed for #$pr, will retry next sweep)"
-              done
+            --jq '.[] | select(.autoMergeRequest != null and .mergeStateStatus == "BEHIND") | .number')
+          failed=()
+          for pr in $behind; do
+            echo "Rebasing behind-main PR #$pr"
+            gh pr update-branch "$pr" || failed+=("$pr")
+          done
+          if (( ${#failed[@]} )); then
+            echo "::error::gh pr update-branch failed for PR(s) ${failed[*]}; read the gh error above, then re-run this job."
+            exit 1
+          fi
 
   recover-main-ci:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
