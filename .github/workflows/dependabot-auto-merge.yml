@@ -1,14 +1,15 @@
 name: Dependabot Auto-Merge
 
 on:
-  pull_request:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
 
 concurrency:
   group: dependabot-auto-merge-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' && github.event.action != 'synchronize' }}
 
 permissions: {}
 
@@ -16,8 +17,56 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
+  authors:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Refuse commits that are not Dependabot's or a plain update from main
+        run: |
+          set -euo pipefail
+          refuse() {
+            echo "::error::$1. Auto-merge is switched off; merge this pull request by hand after reading it."
+            gh pr merge --disable-auto "$PR_URL"
+            exit 1
+          }
+          commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100")
+          (( $(jq length <<< "$commits") < 100 )) || refuse "Too many commits to check"
+          foreign=$(jq -r --arg updater "$UPDATER_LOGIN" '.[] | select((.commit.verification.verified and (
+              (.author.login == "dependabot[bot]" and (.parents | length) == 1) or
+              ((.author.login | IN($updater, "github-actions[bot]")) and (.parents | length) == 2)
+            )) | not) | "\(.sha) by \(.author.login // "an unknown author")"' <<< "$commits")
+          [[ -z "$foreign" ]] || refuse "Unexpected commit: ${foreign//$'\n'/, }"
+          own_files=""
+          for sha in $(jq -r '.[] | select(.parents | length == 1) | .sha' <<< "$commits"); do
+            own_files+=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.files[].filename')$'\n'
+          done
+          while read -r sha from_main; do
+            [[ -n "$sha" ]] || continue
+            relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$from_main" --jq .status)
+            [[ "$relation" == behind || "$relation" == identical ]] || refuse "Merge $sha brings in something that is not on main"
+            changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$from_main...$sha" --jq '.files[].filename')
+            extra=$(grep -vxF -f <(printf '%s' "$own_files") <<< "$changed" || true)
+            [[ -z "$extra" ]] || refuse "Merge $sha changes files Dependabot did not: ${extra//$'\n'/, }"
+          done <<< "$(jq -r '.[] | select(.parents | length == 2) | "\(.sha) \(.parents[1].sha)"' <<< "$commits")"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          UPDATER_LOGIN: ${{ vars.DEPENDENCY_UPDATER_LOGIN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   auto-merge:
-    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    needs: authors
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -43,8 +92,9 @@ jobs:
         if: >-
           steps.metadata.outputs.update-type != 'version-update:semver-major' &&
           steps.metadata.outputs.package-ecosystem != 'docker'
-        run: gh pr merge --squash --auto "$PR_URL"
+        run: gh pr merge --squash --auto --match-head-commit "$HEAD_SHA" "$PR_URL"
         env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
