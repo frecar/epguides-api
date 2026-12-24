@@ -36,11 +36,12 @@ jobs:
             gh pr merge --disable-auto "$PR_URL"
             exit 1
           }
+          [[ "$UPDATER_ID" =~ ^[0-9]+$ ]] || refuse "Repository variable DEPENDENCY_UPDATER_ID is empty or not a number"
           commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100")
           (( $(jq length <<< "$commits") < 100 )) || refuse "Too many commits to check"
-          foreign=$(jq -r --arg updater "$UPDATER_LOGIN" '.[] | select((.commit.verification.verified and (
+          foreign=$(jq -r --argjson updater "$UPDATER_ID" '.[] | select((.commit.verification.verified and (
               (.author.login == "dependabot[bot]" and (.parents | length) == 1) or
-              ((.author.login | IN($updater, "github-actions[bot]")) and (.parents | length) == 2)
+              ((.author.id == $updater or .author.login == "github-actions[bot]") and (.parents | length) == 2)
             )) | not) | "\(.sha) by \(.author.login // "an unknown author")"' <<< "$commits")
           [[ -z "$foreign" ]] || refuse "Unexpected commit: ${foreign//$'\n'/, }"
           own_files=""
@@ -58,7 +59,7 @@ jobs:
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          UPDATER_LOGIN: ${{ vars.DEPENDENCY_UPDATER_LOGIN }}
+          UPDATER_ID: ${{ vars.DEPENDENCY_UPDATER_ID }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   auto-merge:

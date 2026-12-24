@@ -27,7 +27,7 @@ esac
 def commit(sha: str, author: str | None, *parents: str, verified: bool = True) -> dict:
     return {
         "sha": sha,
-        "author": {"login": author} if author else None,
+        "author": {"login": author, "id": {"example-updater[bot]": 42}.get(author, 7)} if author else None,
         "parents": [{"sha": parent} for parent in parents],
         "commit": {"verification": {"verified": verified}},
     }
@@ -42,7 +42,7 @@ def check(
     commits: list[dict],
     relation: str = "behind",
     merge_files: str = "uv.lock",
-    updater: str = "example-updater[bot]",
+    updater: str = "42",
 ) -> tuple:
     gh = tmp_path / "gh"
     gh.write_text(FAKE_GH)
@@ -57,7 +57,7 @@ def check(
         "GITHUB_REPOSITORY": "frecar/epguides-api",
         "PR_URL": "https://github.com/frecar/epguides-api/pull/1",
         "PR_NUMBER": "1",
-        "UPDATER_LOGIN": updater,
+        "UPDATER_ID": updater,
     }
     result = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False)
     calls = tmp_path / "merge-calls"
@@ -93,11 +93,20 @@ def test_anything_else_switches_auto_merge_off(
     assert merge_calls == "pr merge --disable-auto https://github.com/frecar/epguides-api/pull/1\n"
 
 
-def test_without_a_configured_updater_only_github_actions_may_merge_main(tmp_path: Path) -> None:
-    result, _ = check(tmp_path, [BUMP, UPDATE], updater="")
+@pytest.mark.parametrize("updater", ["", "anyone"])
+def test_an_unset_updater_variable_refuses_every_pull_request(tmp_path: Path, updater: str) -> None:
+    result, merge_calls = check(tmp_path, [BUMP], updater=updater)
 
     assert result.returncode == 1
-    assert "merge by example-updater[bot]" in result.stdout
+    assert "DEPENDENCY_UPDATER_ID is empty or not a number" in result.stdout
+    assert merge_calls == "pr merge --disable-auto https://github.com/frecar/epguides-api/pull/1\n"
+
+
+def test_a_pull_request_from_a_fork_runs_neither_job() -> None:
+    for job in ("authors", "auto-merge"):
+        condition = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["if"]
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
+        assert "||" not in condition
 
 
 def test_the_privileged_workflow_never_checks_out_or_interpolates_pull_request_content() -> None:
