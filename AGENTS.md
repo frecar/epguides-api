@@ -10,29 +10,6 @@ provides an MCP server for AI assistants.
 - Do not add Claude/OpenAI/Anthropic external API endpoints or runtime fallbacks to committed code paths. `scripts/check_no_external_llm.py` enforces this in pre-commit and CI.
 - Optional `ALLOWED_LLM_HOSTS` env var (comma-separated hostnames) gates which hosts the gateway URL may resolve to. Empty/unset (default) means no host enforcement — any configured URL is accepted.
 
-## Architecture
-
-```
-epguides_api/
-├── api/endpoints/       # REST routes
-│   ├── shows.py         # /shows/* endpoints
-│   └── mcp.py           # /mcp JSON-RPC endpoint
-├── core/
-│   ├── cache.py         # Redis caching, @cached decorator
-│   ├── config.py        # Pydantic settings
-│   └── constants.py     # TTLs, version, URLs
-├── models/
-│   ├── schemas.py       # ShowSchema, EpisodeSchema
-│   └── responses.py     # PaginatedResponse
-├── services/
-│   ├── show_service.py  # Business logic
-│   ├── epguides.py      # External API calls
-│   └── llm_service.py   # Natural language queries
-└── tests/
-```
-
-**Flow:** Endpoints -> Services -> External APIs, with Redis caching at service layer.
-
 ## Commits
 
 Use descriptive prefixes: `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`.
