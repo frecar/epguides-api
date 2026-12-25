@@ -99,32 +99,6 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  rebase-stale:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - name: Rebase behind-main dependabot PRs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          behind=$(gh pr list --author "app/dependabot" --state open \
-            --json number,autoMergeRequest,mergeStateStatus \
-            --jq '.[] | select(.autoMergeRequest != null and .mergeStateStatus == "BEHIND") | .number')
-          failed=()
-          for pr in $behind; do
-            echo "Rebasing behind-main PR #$pr"
-            gh pr update-branch "$pr" || failed+=("$pr")
-          done
-          if (( ${#failed[@]} )); then
-            echo "::error::gh pr update-branch failed for PR(s) ${failed[*]}; read the gh error above, then re-run this job."
-            exit 1
-          fi
-
   recover-main-ci:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
