@@ -1,0 +1,23 @@
+{
+ "capability": "nl_query",
+ "cases": 50,
+ "corpus_sha256": "fb7f9699214aed599310b16fc1670388dbbc958d4c646bfb52a12de21660fc3b",
+ "lower_is_better": [],
+ "metrics": {
+  "f1": {
+   "band": 0.05,
+   "mean": 0.9856
+  },
+  "precision": {
+   "band": 0.05,
+   "mean": 0.9933
+  },
+  "recall": {
+   "band": 0.05,
+   "mean": 0.9867
+  }
+ },
+ "recorded": "2026-12-26",
+ "reps": 3,
+ "schema": "evalkit-baseline:1"
+}
