@@ -22,7 +22,7 @@ from evalkit import Case
 SHOWS: dict[str, dict[str, Any]] = json.loads((Path(__file__).parent / "shows.json").read_text("utf-8"))
 JUDGED_METRICS: frozenset[str] = frozenset()
 CONCURRENCY = 1
-MIN_BAND = 0.08
+MIN_BAND = 0.05
 MAX_MODEL_TURNS = 6
 MAX_REQUEST_ATTEMPTS = 4
 REQUEST_TIMEOUT_SECONDS = 60.0
@@ -33,7 +33,8 @@ UPCOMING_AIR_DATE = "upcoming-air-date:QuietOrbit"
 SYSTEM_PROMPT = (
     "Answer the question about a TV show using only the tools. When you know the answer, reply with only a JSON "
     'object {"answer": <string>}. Give dates as YYYY-MM-DD, numbers as digits and titles exactly as the tools '
-    'return them. Reply {"answer": null} when the tools show there is no such show or no such episode.'
+    "return them. When the tools show there is no such show or no such episode, the answer is null, not a sentence "
+    'saying so: {"answer": null}.'
 )
 
 
@@ -135,7 +136,7 @@ async def _ask_model(client: httpx.AsyncClient, messages: list[dict[str, Any]], 
     base_url = llm_service._get_llm_base_url()
     if base_url is None:
         raise ModelNotConfigured
-    body = {"model": AGENT_MODEL, "messages": messages, "tools": tools, "temperature": 0.1}
+    body = {"model": AGENT_MODEL, "messages": messages, "tools": tools, "temperature": 0, "seed": 7}
     reason = "no attempt made"
     for attempt in range(1, MAX_REQUEST_ATTEMPTS + 1):
         try:
@@ -257,9 +258,10 @@ def tasks(today: date) -> Iterable[Case]:
         ("episode-title", "What is episode 3 of season 2 of Harbor Lights called?", season(harbor, 2)[2]["title"], ["get_episodes"]),
         ("premiere-date", "On what date did season 2 of Paper Lantern premiere?", season(lantern, 2)[0]["release_date"], ["get_episodes", "get_seasons"]),
         ("finale-title", "What is the title of the season 1 finale of Paper Lantern?", season(lantern, 1)[-1]["title"], ["get_episodes"]),
-        ("network", "Which network carries Quiet Orbit?", SHOWS["QuietOrbit"]["network"], ["get_show", "search_shows"]),
         ("started-first", "Which started first, Paper Lantern or Harbor Lights?", earlier, ["search_shows", "get_show", "get_episodes"]),
         ("unknown-show", "How many seasons does the show The Glass Meridian have?", None, ["search_shows"]),
+        ("overall-ninth", "Counting all seasons from the first episode, what is the title of the 9th episode of Harbor Lights?", harbor[8]["title"], ["get_episodes"]),
+        ("season-of-title", "In which season of Paper Lantern is the episode called The Procession?", season(lantern, 2)[1]["season"], ["get_episodes"]),
         ("finished-show-next", "When does the next episode of Paper Lantern air?", None, ["get_next_episode", "get_latest_episode", "get_episodes"]),
     ):  # fmt: skip
         yield Case(
