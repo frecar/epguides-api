@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     REDIS_PORT: int = Field(default=6379, ge=1, le=65535)
     REDIS_DB: int = Field(default=0, ge=0)
     REDIS_PASSWORD: str | None = None
+    REDIS_TLS: bool = False
     REDIS_TLS_CA_FILE: FilePath | None = None
     REDIS_MAX_CONNECTIONS: int = Field(default=100, ge=1)
     REDIS_CONNECT_TIMEOUT_SECONDS: float = Field(default=0.5, gt=0)

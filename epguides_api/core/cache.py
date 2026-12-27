@@ -90,15 +90,17 @@ _redis_client: Redis | None = None
 
 
 def _redis_tls_options() -> dict[str, Any]:
-    """TLS with server certificate and host name verification when a CA file is configured."""
-    if settings.REDIS_TLS_CA_FILE is None:
+    """TLS with certificate and host name verification, against the system CAs unless a CA file is set."""
+    if not settings.REDIS_TLS and settings.REDIS_TLS_CA_FILE is None:
         return {}
-    return {
+    options: dict[str, Any] = {
         "connection_class": SSLConnection,
-        "ssl_ca_certs": str(settings.REDIS_TLS_CA_FILE),
         "ssl_cert_reqs": "required",
         "ssl_check_hostname": True,
     }
+    if settings.REDIS_TLS_CA_FILE is not None:
+        options["ssl_ca_certs"] = str(settings.REDIS_TLS_CA_FILE)
+    return options
 
 
 async def get_redis() -> Redis:

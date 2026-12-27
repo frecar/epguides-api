@@ -45,7 +45,7 @@ async def _answer_as_redis(reader: asyncio.StreamReader, writer: asyncio.StreamW
     writer.close()
 
 
-async def _ping(directory: Path, host: str) -> bool:
+async def _ping(directory: Path, host: str, ca_file: Path | None) -> bool:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "tls.crt", directory / "tls.key")
     server = await asyncio.start_server(_answer_as_redis, "127.0.0.1", 0, ssl=context)
@@ -55,7 +55,8 @@ async def _ping(directory: Path, host: str) -> bool:
         patch.object(cache, "_redis_pool", None),
         patch.object(cache.settings, "REDIS_HOST", host),
         patch.object(cache.settings, "REDIS_PORT", port),
-        patch.object(cache.settings, "REDIS_TLS_CA_FILE", directory / "ca.crt"),
+        patch.object(cache.settings, "REDIS_TLS", True),
+        patch.object(cache.settings, "REDIS_TLS_CA_FILE", ca_file),
     ):
         client = await cache.get_redis()
         try:
@@ -69,7 +70,7 @@ async def _ping(directory: Path, host: str) -> bool:
 async def test_connects_over_tls_when_the_certificate_names_the_host(tmp_path: Path):
     _issue(tmp_path, "localhost")
 
-    assert await _ping(tmp_path, "localhost") is True
+    assert await _ping(tmp_path, "localhost", tmp_path / "ca.crt") is True
 
 
 @pytest.mark.asyncio
@@ -77,11 +78,27 @@ async def test_refuses_a_certificate_for_another_host_name(tmp_path: Path):
     _issue(tmp_path, "another-host")
 
     with pytest.raises(RedisConnectionError, match="(?i)hostname mismatch"):
-        await _ping(tmp_path, "localhost")
+        await _ping(tmp_path, "localhost", tmp_path / "ca.crt")
 
 
-def test_without_a_ca_file_the_connection_is_plain():
-    with patch.object(cache.settings, "REDIS_TLS_CA_FILE", None):
+@pytest.mark.asyncio
+async def test_verifies_against_the_system_cas_when_no_ca_file_is_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _issue(tmp_path, "localhost")
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "ca.crt"))
+
+    assert await _ping(tmp_path, "localhost", None) is True
+
+
+@pytest.mark.asyncio
+async def test_refuses_a_certificate_the_system_cas_did_not_sign(tmp_path: Path):
+    _issue(tmp_path, "localhost")
+
+    with pytest.raises(RedisConnectionError, match="CERTIFICATE_VERIFY_FAILED"):
+        await _ping(tmp_path, "localhost", None)
+
+
+def test_without_tls_settings_the_connection_is_plain():
+    with patch.object(cache.settings, "REDIS_TLS", False), patch.object(cache.settings, "REDIS_TLS_CA_FILE", None):
         assert cache._redis_tls_options() == {}
 
 
