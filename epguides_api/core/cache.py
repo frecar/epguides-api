@@ -20,7 +20,7 @@ from threading import Lock
 from typing import Any, ParamSpec, TypeVar, cast
 
 from pydantic import ValidationError
-from redis.asyncio import ConnectionPool, Redis
+from redis.asyncio import ConnectionPool, Redis, SSLConnection
 from redis.exceptions import RedisError
 
 from epguides_api.core.config import settings
@@ -89,6 +89,20 @@ _redis_pool: ConnectionPool | None = None
 _redis_client: Redis | None = None
 
 
+def _redis_tls_options() -> dict[str, Any]:
+    """TLS with certificate and host name verification, against the system CAs unless a CA file is set."""
+    if not settings.REDIS_TLS and settings.REDIS_TLS_CA_FILE is None:
+        return {}
+    options: dict[str, Any] = {
+        "connection_class": SSLConnection,
+        "ssl_cert_reqs": "required",
+        "ssl_check_hostname": True,
+    }
+    if settings.REDIS_TLS_CA_FILE is not None:
+        options["ssl_ca_certs"] = str(settings.REDIS_TLS_CA_FILE)
+    return options
+
+
 async def get_redis() -> Redis:
     """
     Get or create Redis client with connection pooling.
@@ -113,6 +127,7 @@ async def get_redis() -> Redis:
             socket_connect_timeout=settings.REDIS_CONNECT_TIMEOUT_SECONDS,
             health_check_interval=30,
             retry_on_timeout=False,
+            **_redis_tls_options(),
         )
         _redis_client = Redis(connection_pool=_redis_pool)
 
