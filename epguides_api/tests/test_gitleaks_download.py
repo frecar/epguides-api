@@ -12,7 +12,11 @@ import pytest
 import yaml
 
 CI = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
-PIN = "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+PINS = {
+    "x64": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+    "arm64": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080",
+}
+MACHINES = {"x64": "x86_64", "arm64": "aarch64"}
 PAYLOAD = "verified archive fixture"
 
 
@@ -24,14 +28,22 @@ def _step() -> dict:
     )
 
 
-def _release() -> dict:
+def _release(arch: str = "x64") -> dict:
     return {
         "tag_name": "v8.30.1",
-        "assets": [{"id": 123, "name": "gitleaks_8.30.1_linux_x64.tar.gz", "state": "uploaded"}],
+        "assets": [{"id": 123, "name": f"gitleaks_8.30.1_linux_{arch}.tar.gz", "state": "uploaded"}],
     }
 
 
-def _run(tmp_path: Path, *, direct: int = 22, metadata: dict | None = None, **transport: str):
+def _run(
+    tmp_path: Path,
+    *,
+    direct: int = 22,
+    metadata: dict | None = None,
+    arch: str = "x64",
+    machine: str | None = None,
+    **transport: str,
+):
     step = _step()
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -55,6 +67,7 @@ def _run(tmp_path: Path, *, direct: int = 22, metadata: dict | None = None, **tr
         ),
         "tar": f'printf "tar %s\\n" "$*" >> {log}\n',
         "install": f'printf "install %s\\n" "$*" >> {log}\n',
+        "uname": f"echo {machine or MACHINES[arch]}\n",
     }
     for name, body in stubs.items():
         path = bin_dir / name
@@ -68,9 +81,9 @@ def _run(tmp_path: Path, *, direct: int = 22, metadata: dict | None = None, **tr
         "TMPDIR": str(tmp_path),
         "RUNNER_TEMP": str(tmp_path),
         "GITHUB_PATH": str(tmp_path / "github_path"),
-        "GITLEAKS_SHA256": hashlib.sha256(PAYLOAD.encode()).hexdigest(),
+        f"GITLEAKS_SHA256_{arch.upper()}": hashlib.sha256(PAYLOAD.encode()).hexdigest(),
         "DIRECT_RC": str(direct),
-        "METADATA": json.dumps(_release() if metadata is None else metadata),
+        "METADATA": json.dumps(_release(arch) if metadata is None else metadata),
         "PAYLOAD": PAYLOAD,
         **transport,
     }
@@ -78,14 +91,15 @@ def _run(tmp_path: Path, *, direct: int = 22, metadata: dict | None = None, **tr
         [shutil.which("bash"), "-c", step["run"]], env=env, capture_output=True, text=True, check=False
     )
     assert not list(tmp_path.glob("tmp.*")), "temporary downloads must be removed on every exit"
-    return result, log.read_text()
+    return result, log.read_text() if log.exists() else ""
 
 
 def test_source_pin_and_job_token_remain_explicit() -> None:
     assert _step()["env"] == {
         "GH_TOKEN": "${{ github.token }}",
         "GITLEAKS_VERSION": "8.30.1",
-        "GITLEAKS_SHA256": PIN,
+        "GITLEAKS_SHA256_X64": PINS["x64"],
+        "GITLEAKS_SHA256_ARM64": PINS["arm64"],
     }
 
 
@@ -98,12 +112,14 @@ def test_approved_policy_scan_uses_the_pinned_native_install() -> None:
     assert (CI.parents[2] / "scripts/gitleaks_scan.py").is_file()
 
 
+@pytest.mark.parametrize("arch", ["x64", "arm64"])
 @pytest.mark.parametrize("direct", [0, 22])
-def test_success_checks_bytes_before_install_and_uses_only_one_alternate_path(direct, tmp_path) -> None:
-    result, calls = _run(tmp_path, direct=direct)
+def test_success_checks_bytes_before_install_and_uses_only_one_alternate_path(direct, arch, tmp_path) -> None:
+    result, calls = _run(tmp_path, direct=direct, arch=arch)
     assert result.returncode == 0, result.stderr
     lines = calls.splitlines()
     assert lines[0].startswith("curl -fsSL --connect-timeout 10 --max-time 60 ")
+    assert f"gitleaks_8.30.1_linux_{arch}.tar.gz" in lines[0]
     assert "--retry" not in calls
     assert sum(line.startswith("curl ") for line in lines) == 1
     assert sum(line.startswith("gh ") for line in lines) == (2 if direct else 0)
@@ -145,3 +161,16 @@ def test_unsafe_or_failed_fallback_never_extracts_or_installs(failure, tmp_path)
     assert "tar " not in calls and "install " not in calls
     assert sum(line.startswith("gh ") for line in calls.splitlines()) <= 2
     assert not (tmp_path / "github_path").exists()
+
+
+def test_arm64_rejects_bytes_that_do_not_match_its_pin(tmp_path) -> None:
+    result, calls = _run(tmp_path, direct=0, arch="arm64", PAYLOAD="corrupt bytes")
+    assert result.returncode != 0
+    assert "tar " not in calls and "install " not in calls
+
+
+def test_unknown_machine_is_refused_before_any_download(tmp_path) -> None:
+    result, calls = _run(tmp_path, machine="riscv64")
+    assert result.returncode != 0
+    assert "No pinned gitleaks archive for riscv64" in result.stderr
+    assert calls == ""
