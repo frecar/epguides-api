@@ -79,7 +79,7 @@ repos:
 
       - id: strip-co-author
         name: Strip Co-Authored-By lines
-        entry: bash -c 'sed -i "/^Co-Authored-By:/d" "$1"' --
+        entry: bash -c 'sed "/^Co-Authored-By:/d" "$1" > "$1.stripped" && cat "$1.stripped" > "$1" && rm "$1.stripped"' --
         language: system
         always_run: true
         stages: [commit-msg]
