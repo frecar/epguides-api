@@ -1,0 +1,5 @@
+{
+ "HarborLights": {"title": "Harbor Lights", "network": "Northwave", "seasons": [["2015-03-06", ["Low Tide", "The Ferry", "Salt and Iron", "Breakwater"]], ["2016-03-04", ["Fog Bank", "The Keeper", "Lantern Room", "Undertow", "Dry Dock", "Last Crossing"]], ["2017-03-03", ["Spring Tide", "The Harbormaster", "Homeward"]]]},
+ "QuietOrbit": {"title": "Quiet Orbit", "network": "Meridian One", "seasons": [["2022-09-02", ["Launch Window", "Dead Reckoning", "The Long Dark", "Signal Loss", "Perigee"]], ["next-year", ["Second Burn", "Apogee"]]]},
+ "PaperLantern": {"title": "Paper Lantern", "network": "Kitehouse", "seasons": [["2011-10-07", ["Folding", "The Night Market", "Wick", "Red Paper", "Wind Up"]], ["2012-10-05", ["Relit", "The Procession", "Ash"]]]}
+}
