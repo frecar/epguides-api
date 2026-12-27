@@ -140,6 +140,11 @@ def _parse_from(line: str) -> tuple[str, str | None] | None:
     return image_ref, stage_alias
 
 
+def _selects_pinned_build_stages(ref: str, pinned_stages: set[str]) -> bool:
+    selector = re.fullmatch(r"([a-z0-9][a-z0-9._-]*-)\$\{TARGETARCH\}", ref)
+    return bool(selector and all(selector[1] + arch in pinned_stages for arch in ("amd64", "arm64")))
+
+
 def _is_internal_copy_ref(ref: str, stage_aliases: set[str]) -> bool:
     """A ``COPY --from`` ref that points at an earlier build stage, not an image."""
     return ref.lower() in stage_aliases or ref.isdigit()
@@ -154,17 +159,26 @@ def find_problems(repo_root: Path) -> list[tuple[Path, int, str, str]]:
         except OSError:  # pragma: no cover - is_file() passed but read failed (race/perm)
             continue
         stage_aliases: set[str] = set()
+        pinned_stages: set[str] = set()
         for lineno, raw in enumerate(text.splitlines(), start=1):
             parsed = _parse_from(raw)
             if parsed is not None:
                 image_ref, stage_alias = parsed
                 ref_l = image_ref.lower()
-                if ref_l != "scratch" and ref_l not in stage_aliases:
+                if (
+                    ref_l != "scratch"
+                    and ref_l not in stage_aliases
+                    and not _selects_pinned_build_stages(image_ref, pinned_stages)
+                ):
                     problem = _external_ref_problem(image_ref)
                     if problem:
                         hits.append((path, lineno, raw.strip(), problem))
                 if stage_alias:
                     stage_aliases.add(stage_alias)
+                    if _PINNED_RE.fullmatch(image_ref):
+                        pinned_stages.add(stage_alias)
+                    else:
+                        pinned_stages.discard(stage_alias)
                 continue
             copy_match = _COPY_FROM_RE.match(raw)
             if copy_match:
