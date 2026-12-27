@@ -50,6 +50,11 @@ class RunResult:
     lower_is_better: list[str]
 
     @property
+    def model_fingerprints(self) -> list[str]:
+        """Which models answered, as the capability recorded them in each row's trace."""
+        return sorted({mark for row in self.rows for mark in row.trace.get("model_fingerprints", ())})
+
+    @property
     def metrics(self) -> dict[str, float]:
         names = sorted({name for rep in self.reps for name in rep.metrics})
         return {

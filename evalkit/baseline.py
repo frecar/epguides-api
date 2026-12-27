@@ -33,10 +33,12 @@ class Baseline:
     metrics: dict[str, MetricBaseline]
     lower_is_better: frozenset[str]
     corpus_sha256: str = ""
+    model_fingerprints: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema": BASELINE_SCHEMA,
+            **({"model_fingerprints": list(self.model_fingerprints)} if self.model_fingerprints else {}),
             "capability": self.capability,
             "recorded": self.recorded.isoformat(),
             "reps": self.reps,
@@ -64,6 +66,7 @@ def baseline_from_run(run: RunResult, *, today: date, min_band: float, corpus_sh
         metrics={name: MetricBaseline(mean, max(spread[name], min_band)) for name, mean in run.metrics.items()},
         lower_is_better=frozenset(run.lower_is_better),
         corpus_sha256=corpus_sha256,
+        model_fingerprints=tuple(run.model_fingerprints),
     )
 
 
@@ -100,6 +103,7 @@ def load_baseline(path: Path, capability: str) -> Baseline:
             },
             lower_is_better=frozenset(data.get("lower_is_better", ())),
             corpus_sha256=str(data.get("corpus_sha256", "")),
+            model_fingerprints=tuple(str(mark) for mark in data.get("model_fingerprints", ())),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise BaselineFormatError(path, f"malformed field ({exc})") from exc
@@ -152,6 +156,7 @@ class Comparison:
     capability: str
     metrics: list[MetricComparison]
     inconclusive: bool
+    other_model: bool = False
 
     @property
     def regressed(self) -> bool:
@@ -172,6 +177,9 @@ def compare(run: RunResult, baseline: Baseline | None) -> Comparison:
     known = baseline.metrics if baseline else {}
     lower = set(run.lower_is_better) | set(baseline.lower_is_better if baseline else ())
     judged = set(run.judged_metrics)
+    answered_by = set(run.model_fingerprints)
+    recorded_with = set(baseline.model_fingerprints if baseline else ())
+    other_model = len(answered_by) > 1 or bool(answered_by and recorded_with and answered_by != recorded_with)
     rows: list[MetricComparison] = []
     for name in sorted(set(current) | set(known)):
         base = known.get(name)
@@ -180,9 +188,9 @@ def compare(run: RunResult, baseline: Baseline | None) -> Comparison:
             status = Status.MISSING
         elif base is None:
             status = Status.NEW
-        elif run.inconclusive:
+        elif run.inconclusive or other_model:
             status = Status.INCONCLUSIVE
         else:
             status = _status(value, base, name in lower)
         rows.append(MetricComparison(name, base, value, status, name in judged))
-    return Comparison(run.capability, rows, run.inconclusive)
+    return Comparison(run.capability, rows, run.inconclusive or other_model, other_model)

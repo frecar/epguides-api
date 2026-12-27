@@ -6,7 +6,7 @@ Tests the Model Context Protocol server implementation.
 
 import json
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -645,3 +645,22 @@ async def test_episode_results_carry_a_citable_url(mock_get_episodes, mcp_server
     payload = json.loads(response["result"]["content"][0]["text"])
     episode = payload[0] if isinstance(payload, list) else payload
     assert episode["api_self_url"] == f"{settings.API_BASE_URL.rstrip('/')}/shows/office/episodes{suffix}"
+
+
+@pytest.mark.parametrize(("catalogue_available", "notes"), [(True, 1), (False, 0)])
+async def test_search_without_a_match_says_so_only_when_the_catalogue_was_searched(
+    mcp_server, show_catalogue_available, catalogue_available, notes
+):
+    show_catalogue_available.return_value = catalogue_available
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "search_shows", "arguments": {"query": "no such show"}},
+    }
+
+    with patch("epguides_api.mcp.server.show_service.search_shows", new=AsyncMock(return_value=[])):
+        content = (await mcp_server.handle_request(request))["result"]["content"]
+
+    assert content[0]["text"] == "[]"
+    assert [item["text"].startswith("No show title contains 'no such show'.") for item in content[1:]] == [True] * notes

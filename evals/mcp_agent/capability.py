@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 from collections.abc import Iterable, Iterator
@@ -27,6 +28,8 @@ MAX_MODEL_TURNS = 6
 MAX_REQUEST_ATTEMPTS = 4
 REQUEST_TIMEOUT_SECONDS = 60.0
 AGENT_MODEL = "fast"
+AGENT_CLIENT = "evals/mcp_agent tool loop"
+AGENT_BACKEND = "own service"
 UPCOMING_PREMIERE = "next-year"
 UPCOMING_AIR_DATE = "upcoming-air-date:QuietOrbit"
 
@@ -132,7 +135,9 @@ async def _rpc(client: httpx.AsyncClient, method: str, params: dict[str, Any]) -
     return response.json()
 
 
-async def _ask_model(client: httpx.AsyncClient, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Any:
+async def _ask_model(
+    client: httpx.AsyncClient, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+) -> tuple[dict[str, Any], str | None]:
     base_url = llm_service._get_llm_base_url()
     if base_url is None:
         raise ModelNotConfigured
@@ -147,7 +152,8 @@ async def _ask_model(client: httpx.AsyncClient, messages: list[dict[str, Any]], 
             reason = type(exc).__name__
         else:
             if response.status_code == 200:
-                return response.json()["choices"][0]["message"]
+                payload = response.json()
+                return payload["choices"][0]["message"], fingerprint(payload.get("model"))
             reason = f"HTTP {response.status_code}"
             if response.status_code != 429 and response.status_code < 500:
                 break
@@ -156,10 +162,16 @@ async def _ask_model(client: httpx.AsyncClient, messages: list[dict[str, Any]], 
     raise ModelRequestFailed(reason) from None
 
 
+def fingerprint(model_name: object) -> str | None:
+    """Tell models apart in public results without naming them."""
+    return hashlib.sha256(str(model_name).encode()).hexdigest()[:8] if model_name else None
+
+
 async def solve(question: str, model: httpx.AsyncClient) -> dict[str, Any]:
     """Let the model work through the MCP tools until it answers or uses up its turns."""
     transport = httpx.ASGITransport(app=app)
     calls: list[str] = []
+    marks: set[str] = set()
     async with httpx.AsyncClient(transport=transport, base_url="http://mcp.local") as mcp:
         listed = (await _rpc(mcp, "tools/list", {}))["result"]["tools"]
         tools = [
@@ -179,10 +191,13 @@ async def solve(question: str, model: httpx.AsyncClient) -> dict[str, Any]:
             {"role": "user", "content": question},
         ]
         for turn in range(1, MAX_MODEL_TURNS + 1):
-            message = await _ask_model(model, messages, tools)
+            message, mark = await _ask_model(model, messages, tools)
+            if mark:
+                marks.add(mark)
             requested = message.get("tool_calls") or []
             if not requested:
-                return {"reply": message.get("content") or "", "calls": calls, "turns": turn, "finished": True}
+                reply = message.get("content") or ""
+                return {"reply": reply, "calls": calls, "turns": turn, "finished": True, "marks": sorted(marks)}
             messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": requested})
             for call in requested:
                 name = call["function"]["name"]
@@ -195,7 +210,7 @@ async def solve(question: str, model: httpx.AsyncClient) -> dict[str, Any]:
                     reply = await _rpc(mcp, "tools/call", {"name": name, "arguments": arguments})
                     content = json.dumps(reply.get("result", reply.get("error")))
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
-    return {"reply": "", "calls": calls, "turns": MAX_MODEL_TURNS, "finished": False}
+    return {"reply": "", "calls": calls, "turns": MAX_MODEL_TURNS, "finished": False, "marks": sorted(marks)}
 
 
 async def run(case: Case) -> dict[str, Any]:
@@ -237,7 +252,14 @@ def score(case: Case, output: dict[str, Any]) -> dict[str, float]:
 
 
 def trace(output: dict[str, Any]) -> dict[str, Any]:
-    return {"calls": output["calls"], "turns": output["turns"]}
+    return {
+        "calls": output["calls"],
+        "turns": output["turns"],
+        "tier": AGENT_MODEL,
+        "client": AGENT_CLIENT,
+        "backend": AGENT_BACKEND,
+        "model_fingerprints": output["marks"],
+    }
 
 
 def tasks(today: date) -> Iterable[Case]:
