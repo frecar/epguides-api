@@ -23,14 +23,22 @@ jobs:
       - name: Score main, refresh the corpus and record the drift
         env:
           LLM_ENABLED: "true"
-          LLM_API_URL: ${{ vars.LLM_EVAL_API_URL }}
+          LLM_API_URL: ${{ secrets.LLM_EVAL_API_URL }}
           LLM_API_KEY: ${{ secrets.LLM_EVAL_API_KEY }}
+          LLM_EVAL_REQUIRED: ${{ vars.LLM_EVAL_REQUIRED }}
         run: |
           set -euo pipefail
           if [ -z "$LLM_API_KEY" ] || [ -z "$LLM_API_URL" ]; then
-            echo "::notice::LLM eval settings are not set for this repository; nightly drift run skipped."
+            echo "::warning title=No LLM eval ran::LLM_EVAL_API_KEY or LLM_EVAL_API_URL is not set; the nightly drift run scored nothing."
+            echo "**No LLM eval ran**: LLM_EVAL_API_KEY or LLM_EVAL_API_URL is not set for this repository." >> "$GITHUB_STEP_SUMMARY"
+            if [ "$LLM_EVAL_REQUIRED" = "true" ]; then
+              exit 1
+            fi
             exit 0
           fi
+          host="${LLM_API_URL#*://}"
+          host="${host%%/*}"
+          echo "::add-mask::${host%%:*}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           uv run --frozen evalkit nightly --repo "$GITHUB_REPOSITORY" --prom "$RUNNER_TEMP/llm_eval.prom" --publish

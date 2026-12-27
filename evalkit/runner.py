@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import os
 import time
 import traceback
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from evalkit.capability import Capability, Scores
 from evalkit.case import Case
@@ -101,6 +103,15 @@ def _validated(capability: Capability, case: Case, scores: Scores) -> dict[str, 
     return clean
 
 
+def _without_service_address(text: str) -> str:
+    """Run results are uploaded from public repositories, where log masking does not reach."""
+    address = os.environ.get("LLM_API_URL", "").rstrip("/")
+    for private in (address, urlsplit(address).hostname):
+        if private:
+            text = text.replace(private, "<model-service>")
+    return text
+
+
 def run_case(capability: Capability, case: Case, rep: int) -> CaseResult:
     started = time.monotonic()
     try:
@@ -112,7 +123,13 @@ def run_case(capability: Capability, case: Case, rep: int) -> CaseResult:
         raise
     except Exception:
         logger.exception("eval %s case %s rep %d failed", capability.name, case.id, rep)
-        return CaseResult(case.id, rep, round(time.monotonic() - started, 3), {}, error=traceback.format_exc(limit=5))
+        return CaseResult(
+            case.id,
+            rep,
+            round(time.monotonic() - started, 3),
+            {},
+            error=_without_service_address(traceback.format_exc(limit=5)),
+        )
     return CaseResult(case.id, rep, seconds, scores, trace)
 
 

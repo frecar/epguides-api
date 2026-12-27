@@ -1,0 +1,23 @@
+{
+ "capability": "mcp_agent",
+ "cases": 12,
+ "corpus_sha256": "cdab04642555f74052c70826dc40d27f86fb706fd52e6fd9b745bbe2fe084008",
+ "lower_is_better": [],
+ "metrics": {
+  "answer": {
+   "band": 0.05,
+   "mean": 0.9167
+  },
+  "needed_tool": {
+   "band": 0.05,
+   "mean": 1.0
+  },
+  "within_limit": {
+   "band": 0.05,
+   "mean": 0.9167
+  }
+ },
+ "recorded": "2026-12-27",
+ "reps": 3,
+ "schema": "evalkit-baseline:1"
+}
