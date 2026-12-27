@@ -51,9 +51,14 @@ def markdown(pairs: Sequence[tuple[RunResult, Comparison]], *, advisory: bool, s
         note = f"- `{run.capability}`: {run.cases} cases x {len(run.reps)} rep(s) in {run.seconds:.0f}s"
         if run.error_share:
             note += f", {run.error_share:.0%} of calls failed"
-        if comparison.inconclusive:
+        if comparison.other_model:
+            note += " (different model than the baseline or within the run: the comparison is not valid)"
+        elif comparison.inconclusive:
             note += " (too many failures to judge a regression)"
         lines.append(note)
+        if run.model_fingerprints:
+            marks = ", ".join(run.model_fingerprints)
+            lines.append(f"- `{run.capability}`: model fingerprint {marks} (SHA-256 prefix, not a name)")
     over = " (over the 10-minute budget)" if total > TIME_BUDGET_SECONDS else ""
     lines.append(f"- total {total:.0f}s{over}")
     lines.append(f"- corpus and baseline: {source or 'committed evals/<capability>/ files'}")

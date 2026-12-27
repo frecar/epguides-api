@@ -256,6 +256,13 @@ _TOOLS = [
 ]
 
 
+def _no_match_note(query: str) -> str:
+    return (
+        f"No show title contains {query!r}. This search covers every show, so try at most one other spelling; "
+        "if that finds nothing either, the show is not listed."
+    )
+
+
 def _episode_result(epguides_key: str, episode: EpisodeSchema) -> dict[str, Any]:
     """Serialize an episode with the citable REST URL that returns it."""
     url = f"{settings.API_BASE_URL.rstrip('/')}/shows/{show_service.normalize_show_id(epguides_key)}/episodes"
@@ -441,7 +448,10 @@ class MCPServer:
         parsed = _parse_arguments("search_shows", _SearchArguments, args)
         shows = await show_service.search_shows(parsed.query)
         result = [show.model_dump() for show in shows[:50]]
-        return self._success(self._text_content(json.dumps(result, indent=2, default=str)))
+        content = self._text_content(json.dumps(result, indent=2, default=str))
+        if not result and await show_service.is_show_catalogue_available():
+            content["content"].append({"type": "text", "text": _no_match_note(parsed.query)})
+        return self._success(content)
 
     async def _tool_lookup_by_imdb_id(self, args: dict[str, Any]) -> dict[str, Any]:
         """Bridge an IMDB ID to the show's epguides_key (mirrors REST /shows/by-imdb/{imdb_id})."""

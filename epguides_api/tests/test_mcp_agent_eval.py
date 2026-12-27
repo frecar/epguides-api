@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
 from evalkit import cli
+from evalkit.baseline import Baseline, MetricBaseline, compare
 from evalkit.capability import load
 from evalkit.case import load_cases
+from evalkit.report import markdown
+from evalkit.runner import CaseResult, RepResult, RunResult
 
 REPO = Path(__file__).parents[2]
 CAPABILITY = load("mcp_agent", REPO / "evals")
@@ -28,7 +31,7 @@ def _scripted_model(monkeypatch: pytest.MonkeyPatch, *messages: dict) -> list[li
 
     async def ask(client: object, conversation: list[dict], tools: list[dict]) -> dict:
         seen.append(list(conversation))
-        return next(replies)
+        return next(replies), MODULE.fingerprint("a-model")
 
     monkeypatch.setattr(MODULE, "_ask_model", ask)
     return seen
@@ -100,3 +103,19 @@ def test_address_in_an_unexpected_error_is_replaced(monkeypatch):
     assert runner._without_service_address("GET http://private-gateway.invalid/v1 private-gateway.invalid") == (
         "GET <model-service> <model-service>"
     )
+
+
+@pytest.mark.parametrize(
+    ("marks", "other_model"), [(["aaaaaaaa"], False), (["bbbbbbbb"], True), (["aaaaaaaa", "bbbbbbbb"], True)]
+)
+def test_comparison_with_another_model_is_declared_invalid(marks, other_model):
+    rows = [CaseResult("case", 1, 0.0, {"answer": 1.0}, {"model_fingerprints": marks})]
+    run = RunResult("mcp_agent", 1, 0.0, [RepResult(1, {"answer": 1.0}, 0)], rows, [], [])
+    baseline = Baseline(
+        "mcp_agent", date(2026, 12, 27), 3, 1, {"answer": MetricBaseline(1.0, 0.05)}, frozenset(), "", ("aaaaaaaa",)
+    )
+
+    comparison = compare(run, baseline)
+
+    assert comparison.other_model is other_model
+    assert ("different model than the baseline" in markdown([(run, comparison)], advisory=True)) is other_model

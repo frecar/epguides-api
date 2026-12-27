@@ -17,6 +17,9 @@
    "mean": 0.9167
   }
  },
+ "model_fingerprints": [
+  "302f9ec5"
+ ],
  "recorded": "2026-12-27",
  "reps": 3,
  "schema": "evalkit-baseline:1"
