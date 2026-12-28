@@ -71,7 +71,7 @@ local previous = tonumber(redis.call('GET', KEYS[1]))
 local clock = redis.call('TIME')
 local now = tonumber(clock[1]) + tonumber(clock[2]) / 1000000
 if not previous or not (previous > 0 and previous <= now) or tonumber(ARGV[1]) > previous then
-    redis.call('SET', KEYS[1], ARGV[1])
+    redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 end
 """
 _upstream_last_success: dict[str, float] = {}
@@ -262,7 +262,7 @@ async def mark_upstream_success(source: str) -> None:
     try:
         redis = await get_redis()
         key = _UPSTREAM_LAST_SUCCESS_KEY.format(source=source)
-        await redis.eval(_WRITE_LATEST_UPSTREAM_SUCCESS, 1, key, str(timestamp))
+        await redis.eval(_WRITE_LATEST_UPSTREAM_SUCCESS, 1, key, str(timestamp), TTL_30_DAYS)
     except RedisError as e:
         logger.warning("Failed to record upstream success for %s: %s", source, e)
 

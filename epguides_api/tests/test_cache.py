@@ -617,7 +617,7 @@ async def test_mark_upstream_success_writes_timestamp():
         await cache.mark_upstream_success("epguides")
 
     mock_redis.eval.assert_awaited_once()
-    _, key_count, key, value = mock_redis.eval.call_args.args
+    _, key_count, key, value, _ttl = mock_redis.eval.call_args.args
     assert key_count == 1
     assert key == "health:upstream_last_success:epguides"
     assert float(value) > 0
