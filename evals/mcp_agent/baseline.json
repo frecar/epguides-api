@@ -1,12 +1,16 @@
 {
  "capability": "mcp_agent",
- "cases": 12,
- "corpus_sha256": "cdab04642555f74052c70826dc40d27f86fb706fd52e6fd9b745bbe2fe084008",
+ "cases": 13,
+ "corpus_sha256": "b3fe2d327733845b824e63640af06e01efc88b827d7f9145bcde4f6b3694dde7",
  "lower_is_better": [],
  "metrics": {
   "answer": {
    "band": 0.05,
-   "mean": 0.9167
+   "mean": 0.9231
+  },
+  "multi_step": {
+   "band": 0.05,
+   "mean": 1.0
   },
   "needed_tool": {
    "band": 0.05,
@@ -14,13 +18,13 @@
   },
   "within_limit": {
    "band": 0.05,
-   "mean": 0.9167
+   "mean": 0.9231
   }
  },
  "model_fingerprints": [
   "302f9ec5"
  ],
- "recorded": "2026-12-27",
+ "recorded": "2026-12-28",
  "reps": 3,
  "schema": "evalkit-baseline:1"
 }
