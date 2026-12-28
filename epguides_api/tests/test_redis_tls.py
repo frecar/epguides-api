@@ -3,6 +3,7 @@
 import asyncio
 import ssl
 import subprocess
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,22 +34,40 @@ def _issue(directory: Path, name: str) -> None:
     )
 
 
-async def _answer_as_redis(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+async def _answer_as_redis(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, *, credentials: tuple[bytes, bytes] | None
+) -> None:
+    authenticated = credentials is None
     while header := await reader.readline():
         words = []
         for _ in range(int(header[1:])):
-            await reader.readline()
-            words.append((await reader.readline()).strip().upper())
-        replies = {b"HELLO": b"%1\r\n+proto\r\n:3\r\n", b"PING": b"+PONG\r\n"}
-        writer.write(replies.get(words[0], b"+OK\r\n"))
+            length = int((await reader.readline())[1:])
+            words.append(await reader.readexactly(length))
+            await reader.readexactly(2)
+        command, *args = words
+        reply = b"+OK\r\n"
+        if command.upper() == b"HELLO":
+            reply = b"%1\r\n+proto\r\n:3\r\n"
+            if args[1:2] == [b"AUTH"]:
+                authenticated = tuple(args[2:]) == credentials
+        elif command.upper() == b"AUTH":
+            if len(args) == 1:
+                args.insert(0, b"default")
+            authenticated = tuple(args) == credentials
+        elif command.upper() == b"PING":
+            reply = b"+PONG\r\n" if authenticated else b"-NOAUTH Authentication required\r\n"
+        writer.write(reply)
         await writer.drain()
     writer.close()
 
 
-async def _ping(directory: Path, host: str, ca_file: Path | None) -> bool:
+async def _ping(
+    directory: Path, host: str, ca_file: Path | None, *, credentials: tuple[bytes, bytes] | None = None
+) -> bool:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "tls.crt", directory / "tls.key")
-    server = await asyncio.start_server(_answer_as_redis, "127.0.0.1", 0, ssl=context)
+    handler = partial(_answer_as_redis, credentials=credentials)
+    server = await asyncio.start_server(handler, "127.0.0.1", 0, ssl=context)
     port = server.sockets[0].getsockname()[1]
     with (
         patch.object(cache, "_redis_client", None),
@@ -71,6 +90,21 @@ async def test_connects_over_tls_when_the_certificate_names_the_host(tmp_path: P
     _issue(tmp_path, "localhost")
 
     assert await _ping(tmp_path, "localhost", tmp_path / "ca.crt") is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("username", ["cache-reader", "", None])
+async def test_authenticates_over_verified_tls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, username: str | None):
+    _issue(tmp_path, "localhost")
+    monkeypatch.setenv("REDIS_PASSWORD", "fixture-password")
+    if username is None:
+        monkeypatch.delenv("REDIS_USERNAME", raising=False)
+    else:
+        monkeypatch.setenv("REDIS_USERNAME", username)
+    credentials = ((username or "default").encode(), b"fixture-password")
+
+    with patch.object(cache, "settings", Settings(_env_file=None)):
+        assert await _ping(tmp_path, "localhost", tmp_path / "ca.crt", credentials=credentials)
 
 
 @pytest.mark.asyncio
