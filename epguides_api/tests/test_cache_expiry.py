@@ -13,34 +13,57 @@ from epguides_api.core import cache
 from epguides_api.tests.conftest import skip_or_fail_without_redis
 
 PACKAGE = Path(cache.__file__).resolve().parents[1]
-CLIENT_NAMES = {"redis", "pipe", "client"}
-STRING_WRITES = {"set"}
-CONTAINER_WRITES = {
-    "hset",
-    "hincrby",
-    "sadd",
-    "zadd",
-    "lpush",
-    "rpush",
-    "incr",
-    "incrby",
-    "pfadd",
-    "setnx",
-    "mset",
-    "append",
+DEFAULT_CLIENT_NAMES = {"redis", "pipe", "_redis_client"}
+CLIENT_SOURCES = {"get_redis", "pipeline", "Redis"}
+NEVER_CREATES_A_KEY = {
+    "aclose",
+    "delete",
+    "execute",
+    "exists",
+    "expire",
+    "get",
+    "hget",
+    "hgetall",
+    "info",
+    "keys",
+    "ping",
+    "pipeline",
+    "scan_iter",
+    "ttl",
 }
-SCRIPT_CALLS = {"eval", "register_script"}
+CONTAINER_WRITES = {"hset", "hincrby", "sadd", "zadd", "lpush", "rpush", "pfadd"}
+SCRIPT_CALLS = {"eval"}
 WITHOUT_EXPIRY: dict[str, str] = {}
 
 
-def _method_calls(node: ast.AST) -> list[tuple[str, ast.Call]]:
+def _called_name(node: ast.expr) -> str:
+    if isinstance(node, ast.Await):
+        node = node.value
+    if not isinstance(node, ast.Call):
+        return ""
+    func = node.func
+    return func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+
+
+def _client_names(tree: ast.AST) -> set[str]:
+    assigned = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and _called_name(node.value) in CLIENT_SOURCES
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    return DEFAULT_CLIENT_NAMES | assigned
+
+
+def _method_calls(node: ast.AST, clients: set[str]) -> list[tuple[str, ast.Call]]:
     return [
         (call.func.attr, call)
         for call in ast.walk(node)
         if isinstance(call, ast.Call)
         and isinstance(call.func, ast.Attribute)
         and isinstance(call.func.value, ast.Name)
-        and call.func.value.id in CLIENT_NAMES
+        and call.func.value.id in clients
     ]
 
 
@@ -51,24 +74,30 @@ def _script_writes_expire(script: str) -> bool:
     )
 
 
+def _expires(name: str, call: ast.Call, container_expires: bool, constants: dict[str, str]) -> bool:
+    if name in NEVER_CREATES_A_KEY:
+        return True
+    if name == "set":
+        return bool({k.arg for k in call.keywords} & {"ex", "px"})
+    if name in CONTAINER_WRITES:
+        return container_expires
+    if name in SCRIPT_CALLS and isinstance(call.args[0], ast.Name):
+        return _script_writes_expire(constants[call.args[0].id])
+    return False
+
+
 def writes_without_expiry(source: str, constants: dict[str, str]) -> list[str]:
+    tree = ast.parse(source)
+    clients = _client_names(tree)
     found = []
-    for function in ast.walk(ast.parse(source)):
+    for function in ast.walk(tree):
         if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
-        calls = _method_calls(function)
-        expires = any(name in {"expire", "expireat", "pexpire"} for name, _ in calls)
-        for name, call in calls:
-            bad = (
-                (name in STRING_WRITES and not {k.arg for k in call.keywords} & {"ex", "px"})
-                or (name in CONTAINER_WRITES and not expires)
-                or (
-                    name in SCRIPT_CALLS
-                    and not (isinstance(call.args[0], ast.Name) and _script_writes_expire(constants[call.args[0].id]))
-                )
-            )
-            if bad:
-                found.append(f"{function.name}:{name}")
+        calls = _method_calls(function, clients)
+        container_expires = any(name == "expire" for name, _ in calls)
+        found += [
+            f"{function.name}:{name}" for name, call in calls if not _expires(name, call, container_expires, constants)
+        ]
     return found
 
 
@@ -90,6 +119,9 @@ def test_every_write_in_the_package_sets_an_expiry():
         "async def w(redis):\n    await redis.set('k', 'v')\n",
         "async def w(pipe):\n    pipe.hset('k', 'f', 'v')\n",
         "async def w(redis):\n    await redis.eval(SCRIPT, 1, 'k', 'v')\n",
+        "async def w():\n    store = await get_redis()\n    await store.set('k', 'v')\n",
+        "async def w(redis):\n    await redis.incr('k')\n",
+        "async def w(redis):\n    await redis.setex_unknown('k', 'v')\n",
     ],
 )
 def test_the_check_reports_a_write_without_expiry(source):
