@@ -1,4 +1,4 @@
-"""An agent answering questions with only what the MCP endpoint offers, over invented fixture shows."""
+"""Run with `uv run evalkit run --capability mcp_agent` and configured LLM_API_URL and LLM_API_KEY."""
 
 from __future__ import annotations
 
@@ -6,14 +6,16 @@ import asyncio
 import hashlib
 import json
 import re
+import socket
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import httpx
+import uvicorn
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from epguides_api.main import app
@@ -43,6 +45,11 @@ SYSTEM_PROMPT = (
 
 class AgentEvalError(RuntimeError):
     """The model could not be asked; the message never carries the service address."""
+
+
+class McpServerStopped(AgentEvalError):
+    def __init__(self) -> None:
+        super().__init__("MCP server stopped before starting; check the server logs")
 
 
 class NoCacheInEval(RedisConnectionError):
@@ -153,7 +160,7 @@ async def _ask_model(
         else:
             if response.status_code == 200:
                 payload = response.json()
-                return payload["choices"][0]["message"], fingerprint(payload.get("model"))
+                return payload["choices"][0]["message"], payload.get("model")
             reason = f"HTTP {response.status_code}"
             if response.status_code != 429 and response.status_code < 500:
                 break
@@ -167,12 +174,33 @@ def fingerprint(model_name: object) -> str | None:
     return hashlib.sha256(str(model_name).encode()).hexdigest()[:8] if model_name else None
 
 
+@asynccontextmanager
+async def running_mcp() -> Any:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen()
+    port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="warning"))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        while not server.started:
+            if task.done():
+                await task
+                raise McpServerStopped
+            await asyncio.sleep(0.01)
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        await task
+        sock.close()
+
+
 async def solve(question: str, model: httpx.AsyncClient) -> dict[str, Any]:
     """Let the model work through the MCP tools until it answers or uses up its turns."""
-    transport = httpx.ASGITransport(app=app)
     calls: list[str] = []
     marks: set[str] = set()
-    async with httpx.AsyncClient(transport=transport, base_url="http://mcp.local") as mcp:
+    models: set[str] = set()
+    async with running_mcp() as address, httpx.AsyncClient(base_url=address) as mcp:
         listed = (await _rpc(mcp, "tools/list", {}))["result"]["tools"]
         tools = [
             {
@@ -193,11 +221,19 @@ async def solve(question: str, model: httpx.AsyncClient) -> dict[str, Any]:
         for turn in range(1, MAX_MODEL_TURNS + 1):
             message, mark = await _ask_model(model, messages, tools)
             if mark:
-                marks.add(mark)
+                models.add(mark)
+                marks.add(fingerprint(mark))
             requested = message.get("tool_calls") or []
             if not requested:
                 reply = message.get("content") or ""
-                return {"reply": reply, "calls": calls, "turns": turn, "finished": True, "marks": sorted(marks)}
+                return {
+                    "reply": reply,
+                    "calls": calls,
+                    "turns": turn,
+                    "finished": True,
+                    "marks": sorted(marks),
+                    "models": sorted(models),
+                }
             messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": requested})
             for call in requested:
                 name = call["function"]["name"]
@@ -210,7 +246,14 @@ async def solve(question: str, model: httpx.AsyncClient) -> dict[str, Any]:
                     reply = await _rpc(mcp, "tools/call", {"name": name, "arguments": arguments})
                     content = json.dumps(reply.get("result", reply.get("error")))
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
-    return {"reply": "", "calls": calls, "turns": MAX_MODEL_TURNS, "finished": False, "marks": sorted(marks)}
+    return {
+        "reply": "",
+        "calls": calls,
+        "turns": MAX_MODEL_TURNS,
+        "finished": False,
+        "marks": sorted(marks),
+        "models": sorted(models),
+    }
 
 
 async def run(case: Case) -> dict[str, Any]:
@@ -247,6 +290,7 @@ def score(case: Case, output: dict[str, Any]) -> dict[str, float]:
     return {
         "answer": float(given and answer == _normalized(expected)),
         "needed_tool": float(bool(set(case.expected["tools"]) & set(output["calls"]))),
+        **({"multi_step": float(len(output["calls"]) >= 2)} if case.id == "discover-earlier-episode" else {}),
         "within_limit": float(output["finished"]),
     }
 
@@ -259,6 +303,7 @@ def trace(output: dict[str, Any]) -> dict[str, Any]:
         "client": AGENT_CLIENT,
         "backend": AGENT_BACKEND,
         "model_fingerprints": output["marks"],
+        "resolved_models": output["models"],
     }
 
 
@@ -280,6 +325,7 @@ def tasks(today: date) -> Iterable[Case]:
         ("episode-title", "What is episode 3 of season 2 of Harbor Lights called?", season(harbor, 2)[2]["title"], ["get_episodes"]),
         ("premiere-date", "On what date did season 2 of Paper Lantern premiere?", season(lantern, 2)[0]["release_date"], ["get_episodes", "get_seasons"]),
         ("finale-title", "What is the title of the season 1 finale of Paper Lantern?", season(lantern, 1)[-1]["title"], ["get_episodes"]),
+        ("discover-earlier-episode", "Of Harbor Lights and Paper Lantern, which started earlier? What is the title of that show’s second season’s third episode?", season(lantern if earlier == "Paper Lantern" else harbor, 2)[2]["title"], ["get_episodes"]),
         ("started-first", "Which started first, Paper Lantern or Harbor Lights?", earlier, ["search_shows", "get_show", "get_episodes"]),
         ("unknown-show", "How many seasons does the show The Glass Meridian have?", None, ["search_shows"]),
         ("overall-ninth", "Counting all seasons from the first episode, what is the title of the 9th episode of Harbor Lights?", harbor[8]["title"], ["get_episodes"]),

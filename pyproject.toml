@@ -82,7 +82,7 @@ indent-style = "space"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["epguides_api/tests"]
+testpaths = ["epguides_api/tests", "evals/mcp_agent"]
 addopts = "-q --tb=short"
 pythonpath = ["."]
 tmp_path_retention_count = 1
