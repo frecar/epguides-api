@@ -148,7 +148,7 @@ jobs:
     timeout-minutes: 20
     services:
       redis:
-        image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+        image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
         ports: [6379:6379]
         options: >-
           --health-cmd "redis-cli ping"
