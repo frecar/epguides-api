@@ -326,7 +326,8 @@ async def get_show_episodes(
         await invalidate_cache("episodes", normalized_key)
         await show_service.invalidate_show_cache(normalized_key)
 
-    episodes = await show_service.get_episodes(epguides_key)
+    all_episodes = await show_service.get_episodes(epguides_key)
+    episodes = all_episodes
 
     if season is not None:
         episodes = [ep for ep in episodes if ep.season == season]
@@ -342,7 +343,12 @@ async def get_show_episodes(
 
     if nlq and episodes:
         episodes_as_dicts = [ep.model_dump() for ep in episodes]
-        nlq_result = await llm_service.filter_episodes_by_natural_language(nlq, episodes_as_dicts)
+        all_episodes_as_dicts = [ep.model_dump() for ep in all_episodes]
+        nlq_result = await llm_service.filter_episodes_by_natural_language(
+            nlq,
+            episodes_as_dicts,
+            all_episodes=all_episodes_as_dicts,
+        )
         if nlq_result.status == llm_service.NaturalLanguageFilterStatus.CANDIDATE_LIMIT_EXCEEDED:
             raise NaturalLanguageFilterLimitError(nlq, len(episodes), llm_service.MAX_LLM_CANDIDATES)
         if nlq_result.status != llm_service.NaturalLanguageFilterStatus.OK:

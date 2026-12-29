@@ -605,6 +605,10 @@ async def test_nlq_long_running_show_late_episode_and_limit_over_rest(
     assert resp.status_code == 200
     assert [ep["title"] for ep in resp.json()] == ["Lighthouse Storm"]
 
+    pilot_in_s2 = await async_client.get("/shows/longshow/episodes?season=2&nlq=pilot")
+    assert pilot_in_s2.status_code == 200
+    assert pilot_in_s2.json() == []
+
     huge_episodes = [
         EpisodeSchema(
             season=(i // 20) + 1,

@@ -635,6 +635,24 @@ def test_structured_helpers_handle_date_objects_and_missing_episode_numbers():
     assert llm_service._parse_number_token("0") is None
 
 
+def test_structured_phrases_combined_with_filtered_candidates_preserve_show_global_meaning():
+    all_eps = _long_show_episodes(40)  # 2 seasons x 20 episodes
+    season_2 = [ep for ep in all_eps if ep["season"] == 2]
+
+    assert llm_service.resolve_structured_natural_language_query("pilot", season_2, all_episodes=all_eps) == []
+    assert llm_service.resolve_structured_natural_language_query("series finale", season_2, all_episodes=all_eps) == [
+        all_eps[-1]
+    ]
+    assert llm_service.resolve_structured_natural_language_query("season finales", season_2, all_episodes=all_eps) == [
+        season_2[-1]
+    ]
+    assert llm_service.resolve_structured_natural_language_query("episode 1", season_2, all_episodes=all_eps) == []
+    assert llm_service.resolve_structured_natural_language_query("episode 21", season_2, all_episodes=all_eps) == [
+        season_2[0]
+    ]
+    assert llm_service.resolve_structured_natural_language_query("episode 999", season_2, all_episodes=all_eps) == []
+
+
 @pytest.mark.asyncio
 @patch("epguides_api.services.llm_service.settings")
 @patch("httpx.AsyncClient")

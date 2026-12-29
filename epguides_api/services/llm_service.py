@@ -188,11 +188,30 @@ def _first_match_group(match: re.Match[str]) -> str:
     return next(group for group in match.groups() if group is not None)
 
 
+def _episode_identity(episode: dict[str, Any]) -> tuple[object, object, object]:
+    return (episode.get("season"), episode.get("number"), episode.get("title"))
+
+
+def _intersect_candidates(
+    matched: list[dict[str, Any]],
+    candidates: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    allowed = {_episode_identity(ep) for ep in candidates}
+    return [ep for ep in matched if _episode_identity(ep) in allowed]
+
+
 def resolve_structured_natural_language_query(
     query: str,
     episodes: list[dict[str, Any]],
+    *,
+    all_episodes: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]] | None:
     """Resolve common structured episode queries deterministically across any show length.
+
+    Show-global phrases (pilot, series finale, season premieres/finales, overall episode N)
+    are resolved against ``all_episodes`` when provided and then intersected with the
+    filtered ``episodes`` candidates so combining structured filters with ``nlq`` never
+    redefines what "pilot" or "finale" means.
 
     Returns the matching episode list (which may be empty if the requested season/episode
     does not exist) when the query is handled deterministically, or ``None`` if the query
@@ -201,6 +220,8 @@ def resolve_structured_natural_language_query(
     stripped = re.sub(r"\s+", " ", query.strip()).rstrip("?.!").strip()
     if not stripped:
         return None
+
+    reference = all_episodes if all_episodes is not None else episodes
 
     title_match = _TITLE_CONTAINS_RE.fullmatch(stripped)
     if title_match:
@@ -211,19 +232,23 @@ def resolve_structured_natural_language_query(
         return [ep for ep in episodes if needle in str(ep.get("title", "")).lower()]
 
     normalized = stripped.lower()
-    by_season = _episodes_by_season(episodes)
+    by_season = _episodes_by_season(reference)
 
     if _PILOT_RE.fullmatch(normalized):
-        return [episodes[0]] if episodes else []
+        matched = [reference[0]] if reference else []
+        return _intersect_candidates(matched, episodes)
 
     if _SERIES_FINALE_RE.fullmatch(normalized):
-        return [episodes[-1]] if episodes else []
+        matched = [reference[-1]] if reference else []
+        return _intersect_candidates(matched, episodes)
 
     if _ALL_PREMIERES_RE.fullmatch(normalized):
-        return [season_eps[0] for _, season_eps in sorted(by_season.items()) if season_eps]
+        matched = [season_eps[0] for _, season_eps in sorted(by_season.items()) if season_eps]
+        return _intersect_candidates(matched, episodes)
 
     if _ALL_FINALES_RE.fullmatch(normalized):
-        return [season_eps[-1] for _, season_eps in sorted(by_season.items()) if season_eps]
+        matched = [season_eps[-1] for _, season_eps in sorted(by_season.items()) if season_eps]
+        return _intersect_candidates(matched, episodes)
 
     if short_se := _SHORT_SE_RE.fullmatch(normalized):
         s_raw, e_raw = (
@@ -253,27 +278,30 @@ def resolve_structured_natural_language_query(
         season_num = _resolve_season_token(_first_match_group(prem_match), by_season)
         if season_num is not None:
             season_eps = by_season.get(season_num, [])
-            return [season_eps[0]] if season_eps else []
+            return _intersect_candidates([season_eps[0]] if season_eps else [], episodes)
 
     if fin_match := _SEASON_FINALE_RE.fullmatch(normalized):
         season_num = _resolve_season_token(_first_match_group(fin_match), by_season)
         if season_num is not None:
             season_eps = by_season.get(season_num, [])
-            return [season_eps[-1]] if season_eps else []
+            return _intersect_candidates([season_eps[-1]] if season_eps else [], episodes)
 
     if whole_match := _WHOLE_SEASON_RE.fullmatch(normalized):
         season_num = _resolve_season_token(_first_match_group(whole_match), by_season)
         if season_num is not None:
-            return list(by_season.get(season_num, []))
+            return _intersect_candidates(list(by_season.get(season_num, [])), episodes)
 
     if overall_match := _OVERALL_EPISODE_RE.fullmatch(normalized):
         target = int(_first_match_group(overall_match))
         if target < 1:
             return []
-        by_num = [ep for ep in episodes if ep.get("episode_number") == target]
+        by_num = [ep for ep in reference if ep.get("episode_number") == target]
         if by_num:
-            return by_num
-        return [episodes[target - 1]] if target <= len(episodes) else []
+            return _intersect_candidates(by_num, episodes)
+        if any(ep.get("episode_number") is not None for ep in reference):
+            return []
+        matched = [reference[target - 1]] if target <= len(reference) else []
+        return _intersect_candidates(matched, episodes)
 
     if year_match := _YEAR_RE.fullmatch(normalized):
         target_year = int(_first_match_group(year_match))
@@ -285,12 +313,14 @@ def resolve_structured_natural_language_query(
 async def filter_episodes_by_natural_language(
     query: str,
     episodes: list[dict[str, Any]],
+    *,
+    all_episodes: list[dict[str, Any]] | None = None,
 ) -> NaturalLanguageFilterResult:
     """Apply a natural-language filter with deterministic structured resolution and chunked LLM fallback."""
     if not episodes:
         return NaturalLanguageFilterResult(episodes=[], status=NaturalLanguageFilterStatus.OK, source="empty")
 
-    structured = resolve_structured_natural_language_query(query, episodes)
+    structured = resolve_structured_natural_language_query(query, episodes, all_episodes=all_episodes)
     if structured is not None:
         return NaturalLanguageFilterResult(
             episodes=structured,

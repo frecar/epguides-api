@@ -494,7 +494,8 @@ class MCPServer:
             raise InvalidParameterError(
                 "episode", parsed.episode, "the episode filter requires season, as in {'season': 1, 'episode': 5}"
             )
-        episodes = await self._episodes_or_raise(parsed.epguides_key)
+        all_episodes = await self._episodes_or_raise(parsed.epguides_key)
+        episodes = all_episodes
 
         if parsed.season is not None:
             episodes = [ep for ep in episodes if ep.season == parsed.season]
@@ -510,7 +511,12 @@ class MCPServer:
 
         if parsed.nlq and episodes:
             episodes_as_dicts = [ep.model_dump() for ep in episodes]
-            nlq_result = await llm_service.filter_episodes_by_natural_language(parsed.nlq, episodes_as_dicts)
+            all_episodes_as_dicts = [ep.model_dump() for ep in all_episodes]
+            nlq_result = await llm_service.filter_episodes_by_natural_language(
+                parsed.nlq,
+                episodes_as_dicts,
+                all_episodes=all_episodes_as_dicts,
+            )
             if nlq_result.status == llm_service.NaturalLanguageFilterStatus.CANDIDATE_LIMIT_EXCEEDED:
                 raise NaturalLanguageFilterLimitError(parsed.nlq, len(episodes), llm_service.MAX_LLM_CANDIDATES)
             if nlq_result.status != llm_service.NaturalLanguageFilterStatus.OK:
