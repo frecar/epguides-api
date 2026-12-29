@@ -295,6 +295,9 @@ def resolve_structured_natural_language_query(
         target = int(_first_match_group(overall_match))
         if target < 1:
             return []
+        candidate_seasons = {ep.get("season") for ep in episodes if isinstance(ep.get("season"), int)}
+        if all_episodes is not None and "overall" not in normalized and len(candidate_seasons) == 1:
+            return [ep for ep in episodes if ep.get("number") == target]
         by_num = [ep for ep in reference if ep.get("episode_number") == target]
         if by_num:
             return _intersect_candidates(by_num, episodes)
@@ -618,7 +621,8 @@ def _parse_llm_response(
     if not isinstance(indices, list):
         return None
 
-    filtered = [episodes[i] for i in indices if isinstance(i, int) and 0 <= i < len(episodes)]
+    valid_indices = sorted({i for i in indices if isinstance(i, int) and 0 <= i < len(episodes)})
+    filtered = [episodes[i] for i in valid_indices]
 
     logger.info(
         "LLM filtered %d episodes to %d for query: %s",

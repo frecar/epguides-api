@@ -646,10 +646,15 @@ def test_structured_phrases_combined_with_filtered_candidates_preserve_show_glob
     assert llm_service.resolve_structured_natural_language_query("season finales", season_2, all_episodes=all_eps) == [
         season_2[-1]
     ]
-    assert llm_service.resolve_structured_natural_language_query("episode 1", season_2, all_episodes=all_eps) == []
-    assert llm_service.resolve_structured_natural_language_query("episode 21", season_2, all_episodes=all_eps) == [
+    assert llm_service.resolve_structured_natural_language_query("episode 1", season_2, all_episodes=all_eps) == [
         season_2[0]
     ]
+    assert (
+        llm_service.resolve_structured_natural_language_query("overall episode 1", season_2, all_episodes=all_eps) == []
+    )
+    assert llm_service.resolve_structured_natural_language_query(
+        "overall episode 21", season_2, all_episodes=all_eps
+    ) == [season_2[0]]
     assert llm_service.resolve_structured_natural_language_query("episode 999", season_2, all_episodes=all_eps) == []
 
 
