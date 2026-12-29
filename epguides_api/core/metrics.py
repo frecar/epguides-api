@@ -230,11 +230,25 @@ def render_metrics() -> tuple[bytes, str]:
     `MultiProcessCollector`. Otherwise reads from the default in-process
     registry (single-worker or test mode).
     """
+    from epguides_api.core.config import settings
+
     if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
         registry = CollectorRegistry()
         multiprocess.MultiProcessCollector(registry)
-        return generate_latest(registry), CONTENT_TYPE_LATEST
-    return generate_latest(REGISTRY), CONTENT_TYPE_LATEST
+        body = generate_latest(registry)
+    else:
+        body = generate_latest(REGISTRY)
+    if settings.REDIS_RESTRICTED_DIAGNOSTICS:
+        body = b"\n".join(
+            line for line in body.split(b"\n") if not line.startswith(b"epguides_cache_oldest_entry_age_seconds{")
+        )
+    available = b"0" if settings.REDIS_RESTRICTED_DIAGNOSTICS else b"1"
+    body += (
+        b"# HELP epguides_cache_age_diagnostics_enabled Whether cache-age discovery is enabled.\n"
+        b"# TYPE epguides_cache_age_diagnostics_enabled gauge\n"
+        b"epguides_cache_age_diagnostics_enabled " + available + b"\n"
+    )
+    return body, CONTENT_TYPE_LATEST
 
 
 def mark_worker_dead(pid: int) -> None:

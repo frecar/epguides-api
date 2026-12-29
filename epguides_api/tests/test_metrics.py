@@ -331,3 +331,31 @@ class TestCacheOldestEntryAge:
         update_cache_age_gauge({"episodes": 999.0})
         body, _ = render_metrics()
         assert b'type="episodes"' in body
+
+
+def test_restricted_diagnostics_hide_stale_age_samples():
+    from epguides_api.core.config import settings
+    from epguides_api.core.metrics import render_metrics
+
+    update_cache_age_gauge({"show": 7200.0})
+    with patch.object(settings, "REDIS_RESTRICTED_DIAGNOSTICS", True):
+        body, _ = render_metrics()
+    assert b'epguides_cache_oldest_entry_age_seconds{type="show"}' not in body
+    assert b"epguides_cache_age_diagnostics_enabled 0" in body
+
+
+def test_restricted_diagnostics_filter_multiprocess_samples(tmp_path):
+    from epguides_api.core.config import settings
+    from epguides_api.core.metrics import render_metrics
+
+    stale = b'epguides_cache_oldest_entry_age_seconds{type="show"} 600\nother_metric 1\n'
+    with (
+        patch.object(settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.dict(os.environ, {"PROMETHEUS_MULTIPROC_DIR": str(tmp_path)}),
+        patch("epguides_api.core.metrics.multiprocess.MultiProcessCollector"),
+        patch("epguides_api.core.metrics.generate_latest", return_value=stale),
+    ):
+        body, _ = render_metrics()
+    assert b"epguides_cache_oldest_entry_age_seconds{" not in body
+    assert b"other_metric 1" in body
+    assert b"epguides_cache_age_diagnostics_enabled 0" in body

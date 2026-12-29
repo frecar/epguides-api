@@ -918,3 +918,54 @@ async def test_cache_decorator_serves_the_value_it_stored():
     assert first == second == {"key": "abc", "episodes": [1, 2, 3]}
     assert calls == ["abc"]
     assert list(stored) == ["roundtrip:abc"]
+
+
+@pytest.mark.asyncio
+async def test_restricted_diagnostics_use_only_known_keys():
+    redis = AsyncMock()
+    redis.ttl.side_effect = [42, -2]
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", return_value=redis),
+    ):
+        result = await cache.get_cache_stats()
+        await cache.refresh_cache_age_gauges()
+    assert result["status"] == "connected"
+    assert result["total_keys"] is None
+    assert all(value is None for value in result["cached_items"].values())
+    assert result["memory"] == {"used": None, "peak": None}
+    assert result["master_caches"] == {"show_list": True, "show_index": False}
+    assert result["ttl_seconds"] == {"shows_list": 42}
+    redis.ping.assert_awaited_once()
+    redis.keys.assert_not_called()
+    redis.info.assert_not_called()
+    redis.scan_iter.assert_not_called()
+    redis.set.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_restricted_diagnostics_distinguish_outage_from_empty_cache():
+    redis = AsyncMock()
+    redis.ping.side_effect = RedisConnectionError("offline")
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", return_value=redis),
+    ):
+        result = await cache.get_cache_stats()
+    assert result["status"] == "error"
+    assert "offline" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_restricted_diagnostics_empty_and_persistent_master_keys():
+    redis = AsyncMock()
+    redis.ttl.side_effect = [-2, -1]
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", return_value=redis),
+    ):
+        result = await cache.get_cache_stats()
+    assert result["status"] == "connected"
+    assert result["total_keys"] is None
+    assert result["master_caches"] == {"show_list": False, "show_index": True}
+    assert result["ttl_seconds"] == {"show_index": "no expiry"}

@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     REDIS_USERNAME: str | None = None
     REDIS_PASSWORD: str | None = None
     REDIS_TLS: bool = False
+    REDIS_RESTRICTED_DIAGNOSTICS: bool = False
     REDIS_TLS_CA_FILE: FilePath | None = None
     REDIS_MAX_CONNECTIONS: int = Field(default=100, ge=1)
     REDIS_CONNECT_TIMEOUT_SECONDS: float = Field(default=0.5, gt=0)
