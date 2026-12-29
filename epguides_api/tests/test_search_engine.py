@@ -121,6 +121,14 @@ async def test_search_shows_opensearch_returns_ranked_shows(mock_client_cls):
     assert [s.epguides_key for s in results] == ["BreakingBad"]
     assert client.post.await_args.args[0] == "/epguides-prod-shows/_search"
 
+    # Zero-hit OpenSearch response returns None so mid-word substring fallback still runs
+    client.post = AsyncMock(return_value=_mock_response(200, {"hits": {"hits": []}}))
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+    ):
+        assert await search_engine.search_shows_opensearch("eaking") is None
+
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.search_engine.record_search_engine_fallback")
@@ -365,6 +373,13 @@ async def test_sync_opensearch_index_if_missing_bootstraps_only_when_absent(mock
     ):
         assert await search_engine.sync_opensearch_index_if_missing() is True
         mock_rebuild.assert_awaited_once()
+
+    client.get = AsyncMock(side_effect=httpx.ConnectError("down"))
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+    ):
+        assert await search_engine.sync_opensearch_index_if_missing() is False
 
 
 def test_record_search_engine_fallback_increments_metric():

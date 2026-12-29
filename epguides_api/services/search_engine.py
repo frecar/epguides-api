@@ -277,12 +277,13 @@ async def search_shows_opensearch(query: str, limit: int = DEFAULT_SEARCH_LIMIT)
     try:
         payload = response.json()
         hits = payload["hits"]["hits"]
-        return [ShowSchema(**hit["_source"]) for hit in hits]
+        results = [ShowSchema(**hit["_source"]) for hit in hits]
     except (ValueError, KeyError, TypeError, ValidationError) as exc:
         _cooldown_until = time.monotonic() + config.cooldown_seconds
         record_search_engine_fallback("malformed_response")
         logger.warning("OpenSearch returned malformed search payload (%s); falling back to in-memory search", exc)
         return None
+    return results or None
 
 
 async def _find_existing_alias_indices(client: httpx.AsyncClient, alias: str) -> list[str]:
@@ -407,18 +408,22 @@ async def sync_opensearch_index_if_missing() -> bool:
     if config is None:
         return False
 
-    async with httpx.AsyncClient(
-        base_url=config.url,
-        auth=_auth(config),
-        verify=_ssl_verify(config.ca_file),
-        timeout=config.timeout_seconds,
-    ) as client:
-        existing = await _find_existing_alias_indices(client, config.alias)
-    if existing:
-        return False
+    try:
+        async with httpx.AsyncClient(
+            base_url=config.url,
+            auth=_auth(config),
+            verify=_ssl_verify(config.ca_file),
+            timeout=config.timeout_seconds,
+        ) as client:
+            existing = await _find_existing_alias_indices(client, config.alias)
+        if existing:
+            return False
 
-    await rebuild_shows_index(config=config)
-    return True
+        await rebuild_shows_index(config=config)
+        return True
+    except (httpx.HTTPError, SearchEngineError) as exc:
+        logger.warning("OpenSearch alias sync skipped due to error: %s", exc)
+        return False
 
 
 def _build_parser() -> argparse.ArgumentParser:
