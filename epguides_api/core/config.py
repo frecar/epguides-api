@@ -57,6 +57,13 @@ class Settings(BaseSettings):
     LLM_MODEL_NAME: str = "auto"
     LLM_ALLOW_EXTERNAL: bool = False
 
+    OPENSEARCH_URL: str | None = None
+    OPENSEARCH_TENANT: str | None = None
+    OPENSEARCH_PASSWORD: str | None = None
+    OPENSEARCH_CA_FILE: FilePath | None = None
+    OPENSEARCH_TIMEOUT_SECONDS: float = Field(default=1.5, gt=0)
+    OPENSEARCH_COOLDOWN_SECONDS: float = Field(default=30.0, ge=0)
+
     HTTP_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0)
 
     UPSTREAM_STALENESS_HOURS: float = Field(default=24.0, gt=0)

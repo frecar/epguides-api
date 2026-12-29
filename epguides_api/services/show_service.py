@@ -102,7 +102,13 @@ async def get_shows_page(page: int, limit: int) -> tuple[list[ShowSchema], int]:
 
 
 async def search_shows_fast(query: str) -> list[ShowSchema]:
-    """Search shows efficiently (only converts matches to Pydantic)."""
+    """Search shows via OpenSearch when configured, falling back to in-memory substring search."""
+    from epguides_api.services.search_engine import search_shows_opensearch
+
+    engine_results = await search_shows_opensearch(query)
+    if engine_results is not None:
+        return engine_results
+
     catalogue = _search_catalogue
     if catalogue is None or monotonic() >= catalogue.expires_at:
         raw = await refresh_search_catalogue()
