@@ -309,20 +309,25 @@ async def test_tool_get_episodes_filters(mock_get_episodes, mcp_server):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.llm_service.parse_natural_language_query")
+@patch("epguides_api.services.llm_service.filter_episodes_by_natural_language")
 @patch("epguides_api.mcp.server.show_service.get_episodes")
 async def test_tool_get_episodes_nlq(mock_get_episodes, mock_nlq, mcp_server):
-    """NLQ delegates to llm_service; LLM-result wins when present."""
+    """NLQ delegates to filter_episodes_by_natural_language; matches return in result."""
     from datetime import date
 
     from epguides_api.models.schemas import EpisodeSchema
+    from epguides_api.services.llm_service import NaturalLanguageFilterResult, NaturalLanguageFilterStatus
 
     mock_episodes = [
         EpisodeSchema(season=1, number=1, title="Pilot", release_date=date(2020, 1, 1), is_released=True),
         EpisodeSchema(season=1, number=10, title="Finale", release_date=date(2020, 4, 1), is_released=True),
     ]
     mock_get_episodes.return_value = mock_episodes
-    mock_nlq.return_value = [mock_episodes[1].model_dump()]
+    mock_nlq.return_value = NaturalLanguageFilterResult(
+        episodes=[mock_episodes[1].model_dump()],
+        status=NaturalLanguageFilterStatus.OK,
+        source="structured",
+    )
 
     response = await mcp_server.handle_request(
         {
@@ -341,19 +346,25 @@ async def test_tool_get_episodes_nlq(mock_get_episodes, mock_nlq, mcp_server):
 
 
 @pytest.mark.asyncio
-@patch("epguides_api.services.llm_service.parse_natural_language_query")
+@patch("epguides_api.services.llm_service.filter_episodes_by_natural_language")
 @patch("epguides_api.mcp.server.show_service.get_episodes")
 async def test_tool_get_episodes_nlq_llm_unavailable(mock_get_episodes, mock_nlq, mcp_server):
-    """When LLM returns None, NLQ silently no-ops; structured-filtered results stay."""
+    """When inference is unavailable, MCP returns an explicit nlq_unavailable error instead of all episodes."""
     from datetime import date
 
     from epguides_api.models.schemas import EpisodeSchema
+    from epguides_api.services.llm_service import NaturalLanguageFilterResult, NaturalLanguageFilterStatus
 
     mock_episodes = [
         EpisodeSchema(season=1, number=1, title="Pilot", release_date=date(2020, 1, 1), is_released=True),
     ]
     mock_get_episodes.return_value = mock_episodes
-    mock_nlq.return_value = None
+    mock_nlq.return_value = NaturalLanguageFilterResult(
+        episodes=[],
+        status=NaturalLanguageFilterStatus.UNAVAILABLE,
+        source="llm",
+        reason="LLM inference is disabled",
+    )
 
     response = await mcp_server.handle_request(
         {
@@ -363,10 +374,71 @@ async def test_tool_get_episodes_nlq_llm_unavailable(mock_get_episodes, mock_nlq
             "params": {"name": "get_episodes", "arguments": {"epguides_key": "test", "nlq": "anything"}},
         }
     )
-    import json as _json
+    assert "result" not in response
+    assert response["error"]["code"] == -32603
+    assert response["error"]["data"]["code"] == "nlq_unavailable"
 
+
+@pytest.mark.asyncio
+@patch("epguides_api.mcp.server.show_service.get_episodes")
+async def test_tool_get_episodes_nlq_long_show_and_candidate_limit(mock_get_episodes, mcp_server):
+    """MCP resolves late episodes on >100-episode shows and reports candidate limits explicitly."""
+    import json as _json
+    from datetime import date
+
+    from epguides_api.models.schemas import EpisodeSchema
+    from epguides_api.services.llm_service import MAX_LLM_CANDIDATES
+
+    long_episodes = [
+        EpisodeSchema(
+            season=(i // 20) + 1,
+            number=(i % 20) + 1,
+            title="Lighthouse Storm" if i == 134 else f"Episode {i + 1}",
+            release_date=date(2010 + (i // 20), 1, (i % 28) + 1),
+            is_released=True,
+            episode_number=i + 1,
+        )
+        for i in range(140)
+    ]
+    mock_get_episodes.return_value = long_episodes
+
+    response = await mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": "n3",
+            "method": "tools/call",
+            "params": {"name": "get_episodes", "arguments": {"epguides_key": "longshow", "nlq": "season 7 episode 15"}},
+        }
+    )
     parsed = _json.loads(response["result"]["content"][0]["text"])
-    assert len(parsed) == 1
+    assert [ep["title"] for ep in parsed] == ["Lighthouse Storm"]
+
+    huge_episodes = [
+        EpisodeSchema(
+            season=(i // 20) + 1,
+            number=(i % 20) + 1,
+            title=f"Episode {i + 1}",
+            release_date=date(2000 + (i // 30), 1, (i % 28) + 1),
+            is_released=True,
+            episode_number=i + 1,
+        )
+        for i in range(MAX_LLM_CANDIDATES + 5)
+    ]
+    mock_get_episodes.return_value = huge_episodes
+    limit_resp = await mcp_server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": "n4",
+            "method": "tools/call",
+            "params": {
+                "name": "get_episodes",
+                "arguments": {"epguides_key": "longshow", "nlq": "dramatic plot twists"},
+            },
+        }
+    )
+    assert "result" not in limit_resp
+    assert limit_resp["error"]["code"] == -32602
+    assert limit_resp["error"]["data"]["code"] == "nlq_candidate_limit_exceeded"
 
 
 @pytest.mark.asyncio

@@ -528,7 +528,8 @@ def llm_health_check() -> dict[str, str | bool]:
     }
     ```
 
-    **Note:** When LLM is not configured, the `nlq` parameter is silently ignored and all episodes are returned.
+    **Note:** Common structured `nlq` phrases resolve directly without an LLM; free-text semantic
+    `nlq` queries return HTTP 503 (`nlq_unavailable`) when LLM inference is unavailable.
     """
     return {
         "enabled": settings.LLM_ENABLED,

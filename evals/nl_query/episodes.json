@@ -158,5 +158,987 @@
    "title": "Hot Girl",
    "release_date": "2005-04-28"
   }
+ ],
+ "long-horizon": [
+  {
+   "season": 1,
+   "number": 1,
+   "title": "Harbor Departure",
+   "release_date": "2015-01-05",
+   "summary": "The research vessel leaves port on its inaugural voyage across the northern sea."
+  },
+  {
+   "season": 1,
+   "number": 2,
+   "title": "Watch Log 1-2",
+   "release_date": "2015-01-12",
+   "summary": "Routine patrol log entry for season 1 episode 2."
+  },
+  {
+   "season": 1,
+   "number": 3,
+   "title": "Watch Log 1-3",
+   "release_date": "2015-01-19",
+   "summary": "Routine patrol log entry for season 1 episode 3."
+  },
+  {
+   "season": 1,
+   "number": 4,
+   "title": "Watch Log 1-4",
+   "release_date": "2015-01-26",
+   "summary": "Routine patrol log entry for season 1 episode 4."
+  },
+  {
+   "season": 1,
+   "number": 5,
+   "title": "Watch Log 1-5",
+   "release_date": "2015-02-02",
+   "summary": "Routine patrol log entry for season 1 episode 5."
+  },
+  {
+   "season": 1,
+   "number": 6,
+   "title": "Watch Log 1-6",
+   "release_date": "2015-02-09",
+   "summary": "Routine patrol log entry for season 1 episode 6."
+  },
+  {
+   "season": 1,
+   "number": 7,
+   "title": "Watch Log 1-7",
+   "release_date": "2015-02-16",
+   "summary": "Routine patrol log entry for season 1 episode 7."
+  },
+  {
+   "season": 1,
+   "number": 8,
+   "title": "Watch Log 1-8",
+   "release_date": "2015-02-23",
+   "summary": "Routine patrol log entry for season 1 episode 8."
+  },
+  {
+   "season": 1,
+   "number": 9,
+   "title": "Watch Log 1-9",
+   "release_date": "2015-03-02",
+   "summary": "Routine patrol log entry for season 1 episode 9."
+  },
+  {
+   "season": 1,
+   "number": 10,
+   "title": "Watch Log 1-10",
+   "release_date": "2015-03-09",
+   "summary": "Routine patrol log entry for season 1 episode 10."
+  },
+  {
+   "season": 1,
+   "number": 11,
+   "title": "Watch Log 1-11",
+   "release_date": "2015-03-16",
+   "summary": "Routine patrol log entry for season 1 episode 11."
+  },
+  {
+   "season": 1,
+   "number": 12,
+   "title": "Watch Log 1-12",
+   "release_date": "2015-03-23",
+   "summary": "Routine patrol log entry for season 1 episode 12."
+  },
+  {
+   "season": 1,
+   "number": 13,
+   "title": "Watch Log 1-13",
+   "release_date": "2015-03-30",
+   "summary": "Routine patrol log entry for season 1 episode 13."
+  },
+  {
+   "season": 1,
+   "number": 14,
+   "title": "Watch Log 1-14",
+   "release_date": "2015-04-06",
+   "summary": "Routine patrol log entry for season 1 episode 14."
+  },
+  {
+   "season": 1,
+   "number": 15,
+   "title": "Watch Log 1-15",
+   "release_date": "2015-04-13",
+   "summary": "Routine patrol log entry for season 1 episode 15."
+  },
+  {
+   "season": 1,
+   "number": 16,
+   "title": "Watch Log 1-16",
+   "release_date": "2015-04-20",
+   "summary": "Routine patrol log entry for season 1 episode 16."
+  },
+  {
+   "season": 1,
+   "number": 17,
+   "title": "Watch Log 1-17",
+   "release_date": "2015-04-27",
+   "summary": "Routine patrol log entry for season 1 episode 17."
+  },
+  {
+   "season": 1,
+   "number": 18,
+   "title": "Watch Log 1-18",
+   "release_date": "2015-05-04",
+   "summary": "Routine patrol log entry for season 1 episode 18."
+  },
+  {
+   "season": 1,
+   "number": 19,
+   "title": "Watch Log 1-19",
+   "release_date": "2015-05-11",
+   "summary": "Routine patrol log entry for season 1 episode 19."
+  },
+  {
+   "season": 1,
+   "number": 20,
+   "title": "Watch Log 1-20",
+   "release_date": "2015-05-18",
+   "summary": "Routine patrol log entry for season 1 episode 20."
+  },
+  {
+   "season": 2,
+   "number": 1,
+   "title": "Watch Log 2-1",
+   "release_date": "2016-01-05",
+   "summary": "Routine patrol log entry for season 2 episode 1."
+  },
+  {
+   "season": 2,
+   "number": 2,
+   "title": "Watch Log 2-2",
+   "release_date": "2016-01-12",
+   "summary": "Routine patrol log entry for season 2 episode 2."
+  },
+  {
+   "season": 2,
+   "number": 3,
+   "title": "Watch Log 2-3",
+   "release_date": "2016-01-19",
+   "summary": "Routine patrol log entry for season 2 episode 3."
+  },
+  {
+   "season": 2,
+   "number": 4,
+   "title": "Watch Log 2-4",
+   "release_date": "2016-01-26",
+   "summary": "Routine patrol log entry for season 2 episode 4."
+  },
+  {
+   "season": 2,
+   "number": 5,
+   "title": "Watch Log 2-5",
+   "release_date": "2016-02-02",
+   "summary": "Routine patrol log entry for season 2 episode 5."
+  },
+  {
+   "season": 2,
+   "number": 6,
+   "title": "Watch Log 2-6",
+   "release_date": "2016-02-09",
+   "summary": "Routine patrol log entry for season 2 episode 6."
+  },
+  {
+   "season": 2,
+   "number": 7,
+   "title": "Watch Log 2-7",
+   "release_date": "2016-02-16",
+   "summary": "Routine patrol log entry for season 2 episode 7."
+  },
+  {
+   "season": 2,
+   "number": 8,
+   "title": "Watch Log 2-8",
+   "release_date": "2016-02-23",
+   "summary": "Routine patrol log entry for season 2 episode 8."
+  },
+  {
+   "season": 2,
+   "number": 9,
+   "title": "Watch Log 2-9",
+   "release_date": "2016-03-01",
+   "summary": "Routine patrol log entry for season 2 episode 9."
+  },
+  {
+   "season": 2,
+   "number": 10,
+   "title": "Frozen Compass",
+   "release_date": "2016-03-08",
+   "summary": "A magnetic anomaly scrambles the navigation instruments during a winter patrol."
+  },
+  {
+   "season": 2,
+   "number": 11,
+   "title": "Watch Log 2-11",
+   "release_date": "2016-03-15",
+   "summary": "Routine patrol log entry for season 2 episode 11."
+  },
+  {
+   "season": 2,
+   "number": 12,
+   "title": "Watch Log 2-12",
+   "release_date": "2016-03-22",
+   "summary": "Routine patrol log entry for season 2 episode 12."
+  },
+  {
+   "season": 2,
+   "number": 13,
+   "title": "Watch Log 2-13",
+   "release_date": "2016-03-29",
+   "summary": "Routine patrol log entry for season 2 episode 13."
+  },
+  {
+   "season": 2,
+   "number": 14,
+   "title": "Watch Log 2-14",
+   "release_date": "2016-04-05",
+   "summary": "Routine patrol log entry for season 2 episode 14."
+  },
+  {
+   "season": 2,
+   "number": 15,
+   "title": "Watch Log 2-15",
+   "release_date": "2016-04-12",
+   "summary": "Routine patrol log entry for season 2 episode 15."
+  },
+  {
+   "season": 2,
+   "number": 16,
+   "title": "Watch Log 2-16",
+   "release_date": "2016-04-19",
+   "summary": "Routine patrol log entry for season 2 episode 16."
+  },
+  {
+   "season": 2,
+   "number": 17,
+   "title": "Watch Log 2-17",
+   "release_date": "2016-04-26",
+   "summary": "Routine patrol log entry for season 2 episode 17."
+  },
+  {
+   "season": 2,
+   "number": 18,
+   "title": "Watch Log 2-18",
+   "release_date": "2016-05-03",
+   "summary": "Routine patrol log entry for season 2 episode 18."
+  },
+  {
+   "season": 2,
+   "number": 19,
+   "title": "Watch Log 2-19",
+   "release_date": "2016-05-10",
+   "summary": "Routine patrol log entry for season 2 episode 19."
+  },
+  {
+   "season": 2,
+   "number": 20,
+   "title": "Watch Log 2-20",
+   "release_date": "2016-05-17",
+   "summary": "Routine patrol log entry for season 2 episode 20."
+  },
+  {
+   "season": 3,
+   "number": 1,
+   "title": "Watch Log 3-1",
+   "release_date": "2017-01-04",
+   "summary": "Routine patrol log entry for season 3 episode 1."
+  },
+  {
+   "season": 3,
+   "number": 2,
+   "title": "Watch Log 3-2",
+   "release_date": "2017-01-11",
+   "summary": "Routine patrol log entry for season 3 episode 2."
+  },
+  {
+   "season": 3,
+   "number": 3,
+   "title": "Watch Log 3-3",
+   "release_date": "2017-01-18",
+   "summary": "Routine patrol log entry for season 3 episode 3."
+  },
+  {
+   "season": 3,
+   "number": 4,
+   "title": "Watch Log 3-4",
+   "release_date": "2017-01-25",
+   "summary": "Routine patrol log entry for season 3 episode 4."
+  },
+  {
+   "season": 3,
+   "number": 5,
+   "title": "Watch Log 3-5",
+   "release_date": "2017-02-01",
+   "summary": "Routine patrol log entry for season 3 episode 5."
+  },
+  {
+   "season": 3,
+   "number": 6,
+   "title": "Watch Log 3-6",
+   "release_date": "2017-02-08",
+   "summary": "Routine patrol log entry for season 3 episode 6."
+  },
+  {
+   "season": 3,
+   "number": 7,
+   "title": "Watch Log 3-7",
+   "release_date": "2017-02-15",
+   "summary": "Routine patrol log entry for season 3 episode 7."
+  },
+  {
+   "season": 3,
+   "number": 8,
+   "title": "Watch Log 3-8",
+   "release_date": "2017-02-22",
+   "summary": "Routine patrol log entry for season 3 episode 8."
+  },
+  {
+   "season": 3,
+   "number": 9,
+   "title": "Watch Log 3-9",
+   "release_date": "2017-03-01",
+   "summary": "Routine patrol log entry for season 3 episode 9."
+  },
+  {
+   "season": 3,
+   "number": 10,
+   "title": "Watch Log 3-10",
+   "release_date": "2017-03-08",
+   "summary": "Routine patrol log entry for season 3 episode 10."
+  },
+  {
+   "season": 3,
+   "number": 11,
+   "title": "Watch Log 3-11",
+   "release_date": "2017-03-15",
+   "summary": "Routine patrol log entry for season 3 episode 11."
+  },
+  {
+   "season": 3,
+   "number": 12,
+   "title": "Watch Log 3-12",
+   "release_date": "2017-03-22",
+   "summary": "Routine patrol log entry for season 3 episode 12."
+  },
+  {
+   "season": 3,
+   "number": 13,
+   "title": "Watch Log 3-13",
+   "release_date": "2017-03-29",
+   "summary": "Routine patrol log entry for season 3 episode 13."
+  },
+  {
+   "season": 3,
+   "number": 14,
+   "title": "Watch Log 3-14",
+   "release_date": "2017-04-05",
+   "summary": "Routine patrol log entry for season 3 episode 14."
+  },
+  {
+   "season": 3,
+   "number": 15,
+   "title": "Watch Log 3-15",
+   "release_date": "2017-04-12",
+   "summary": "Routine patrol log entry for season 3 episode 15."
+  },
+  {
+   "season": 3,
+   "number": 16,
+   "title": "Watch Log 3-16",
+   "release_date": "2017-04-19",
+   "summary": "Routine patrol log entry for season 3 episode 16."
+  },
+  {
+   "season": 3,
+   "number": 17,
+   "title": "Watch Log 3-17",
+   "release_date": "2017-04-26",
+   "summary": "Routine patrol log entry for season 3 episode 17."
+  },
+  {
+   "season": 3,
+   "number": 18,
+   "title": "Watch Log 3-18",
+   "release_date": "2017-05-03",
+   "summary": "Routine patrol log entry for season 3 episode 18."
+  },
+  {
+   "season": 3,
+   "number": 19,
+   "title": "Watch Log 3-19",
+   "release_date": "2017-05-10",
+   "summary": "Routine patrol log entry for season 3 episode 19."
+  },
+  {
+   "season": 3,
+   "number": 20,
+   "title": "Watch Log 3-20",
+   "release_date": "2017-05-17",
+   "summary": "Routine patrol log entry for season 3 episode 20."
+  },
+  {
+   "season": 4,
+   "number": 1,
+   "title": "Watch Log 4-1",
+   "release_date": "2018-01-04",
+   "summary": "Routine patrol log entry for season 4 episode 1."
+  },
+  {
+   "season": 4,
+   "number": 2,
+   "title": "Watch Log 4-2",
+   "release_date": "2018-01-11",
+   "summary": "Routine patrol log entry for season 4 episode 2."
+  },
+  {
+   "season": 4,
+   "number": 3,
+   "title": "Watch Log 4-3",
+   "release_date": "2018-01-18",
+   "summary": "Routine patrol log entry for season 4 episode 3."
+  },
+  {
+   "season": 4,
+   "number": 4,
+   "title": "Watch Log 4-4",
+   "release_date": "2018-01-25",
+   "summary": "Routine patrol log entry for season 4 episode 4."
+  },
+  {
+   "season": 4,
+   "number": 5,
+   "title": "Watch Log 4-5",
+   "release_date": "2018-02-01",
+   "summary": "Routine patrol log entry for season 4 episode 5."
+  },
+  {
+   "season": 4,
+   "number": 6,
+   "title": "Watch Log 4-6",
+   "release_date": "2018-02-08",
+   "summary": "Routine patrol log entry for season 4 episode 6."
+  },
+  {
+   "season": 4,
+   "number": 7,
+   "title": "Watch Log 4-7",
+   "release_date": "2018-02-15",
+   "summary": "Routine patrol log entry for season 4 episode 7."
+  },
+  {
+   "season": 4,
+   "number": 8,
+   "title": "Watch Log 4-8",
+   "release_date": "2018-02-22",
+   "summary": "Routine patrol log entry for season 4 episode 8."
+  },
+  {
+   "season": 4,
+   "number": 9,
+   "title": "Watch Log 4-9",
+   "release_date": "2018-03-01",
+   "summary": "Routine patrol log entry for season 4 episode 9."
+  },
+  {
+   "season": 4,
+   "number": 10,
+   "title": "Watch Log 4-10",
+   "release_date": "2018-03-08",
+   "summary": "Routine patrol log entry for season 4 episode 10."
+  },
+  {
+   "season": 4,
+   "number": 11,
+   "title": "Watch Log 4-11",
+   "release_date": "2018-03-15",
+   "summary": "Routine patrol log entry for season 4 episode 11."
+  },
+  {
+   "season": 4,
+   "number": 12,
+   "title": "Watch Log 4-12",
+   "release_date": "2018-03-22",
+   "summary": "Routine patrol log entry for season 4 episode 12."
+  },
+  {
+   "season": 4,
+   "number": 13,
+   "title": "Watch Log 4-13",
+   "release_date": "2018-03-29",
+   "summary": "Routine patrol log entry for season 4 episode 13."
+  },
+  {
+   "season": 4,
+   "number": 14,
+   "title": "Watch Log 4-14",
+   "release_date": "2018-04-05",
+   "summary": "Routine patrol log entry for season 4 episode 14."
+  },
+  {
+   "season": 4,
+   "number": 15,
+   "title": "Watch Log 4-15",
+   "release_date": "2018-04-12",
+   "summary": "Routine patrol log entry for season 4 episode 15."
+  },
+  {
+   "season": 4,
+   "number": 16,
+   "title": "Watch Log 4-16",
+   "release_date": "2018-04-19",
+   "summary": "Routine patrol log entry for season 4 episode 16."
+  },
+  {
+   "season": 4,
+   "number": 17,
+   "title": "Watch Log 4-17",
+   "release_date": "2018-04-26",
+   "summary": "Routine patrol log entry for season 4 episode 17."
+  },
+  {
+   "season": 4,
+   "number": 18,
+   "title": "Watch Log 4-18",
+   "release_date": "2018-05-03",
+   "summary": "Routine patrol log entry for season 4 episode 18."
+  },
+  {
+   "season": 4,
+   "number": 19,
+   "title": "Watch Log 4-19",
+   "release_date": "2018-05-10",
+   "summary": "Routine patrol log entry for season 4 episode 19."
+  },
+  {
+   "season": 4,
+   "number": 20,
+   "title": "Watch Log 4-20",
+   "release_date": "2018-05-17",
+   "summary": "Routine patrol log entry for season 4 episode 20."
+  },
+  {
+   "season": 5,
+   "number": 1,
+   "title": "Watch Log 5-1",
+   "release_date": "2019-01-04",
+   "summary": "Routine patrol log entry for season 5 episode 1."
+  },
+  {
+   "season": 5,
+   "number": 2,
+   "title": "Watch Log 5-2",
+   "release_date": "2019-01-11",
+   "summary": "Routine patrol log entry for season 5 episode 2."
+  },
+  {
+   "season": 5,
+   "number": 3,
+   "title": "Watch Log 5-3",
+   "release_date": "2019-01-18",
+   "summary": "Routine patrol log entry for season 5 episode 3."
+  },
+  {
+   "season": 5,
+   "number": 4,
+   "title": "Watch Log 5-4",
+   "release_date": "2019-01-25",
+   "summary": "Routine patrol log entry for season 5 episode 4."
+  },
+  {
+   "season": 5,
+   "number": 5,
+   "title": "Watch Log 5-5",
+   "release_date": "2019-02-01",
+   "summary": "Routine patrol log entry for season 5 episode 5."
+  },
+  {
+   "season": 5,
+   "number": 6,
+   "title": "Watch Log 5-6",
+   "release_date": "2019-02-08",
+   "summary": "Routine patrol log entry for season 5 episode 6."
+  },
+  {
+   "season": 5,
+   "number": 7,
+   "title": "Watch Log 5-7",
+   "release_date": "2019-02-15",
+   "summary": "Routine patrol log entry for season 5 episode 7."
+  },
+  {
+   "season": 5,
+   "number": 8,
+   "title": "Watch Log 5-8",
+   "release_date": "2019-02-22",
+   "summary": "Routine patrol log entry for season 5 episode 8."
+  },
+  {
+   "season": 5,
+   "number": 9,
+   "title": "Watch Log 5-9",
+   "release_date": "2019-03-01",
+   "summary": "Routine patrol log entry for season 5 episode 9."
+  },
+  {
+   "season": 5,
+   "number": 10,
+   "title": "Watch Log 5-10",
+   "release_date": "2019-03-08",
+   "summary": "Routine patrol log entry for season 5 episode 10."
+  },
+  {
+   "season": 5,
+   "number": 11,
+   "title": "Watch Log 5-11",
+   "release_date": "2019-03-15",
+   "summary": "Routine patrol log entry for season 5 episode 11."
+  },
+  {
+   "season": 5,
+   "number": 12,
+   "title": "Watch Log 5-12",
+   "release_date": "2019-03-22",
+   "summary": "Routine patrol log entry for season 5 episode 12."
+  },
+  {
+   "season": 5,
+   "number": 13,
+   "title": "Watch Log 5-13",
+   "release_date": "2019-03-29",
+   "summary": "Routine patrol log entry for season 5 episode 13."
+  },
+  {
+   "season": 5,
+   "number": 14,
+   "title": "Watch Log 5-14",
+   "release_date": "2019-04-05",
+   "summary": "Routine patrol log entry for season 5 episode 14."
+  },
+  {
+   "season": 5,
+   "number": 15,
+   "title": "Watch Log 5-15",
+   "release_date": "2019-04-12",
+   "summary": "Routine patrol log entry for season 5 episode 15."
+  },
+  {
+   "season": 5,
+   "number": 16,
+   "title": "Watch Log 5-16",
+   "release_date": "2019-04-19",
+   "summary": "Routine patrol log entry for season 5 episode 16."
+  },
+  {
+   "season": 5,
+   "number": 17,
+   "title": "Watch Log 5-17",
+   "release_date": "2019-04-26",
+   "summary": "Routine patrol log entry for season 5 episode 17."
+  },
+  {
+   "season": 5,
+   "number": 18,
+   "title": "Watch Log 5-18",
+   "release_date": "2019-05-03",
+   "summary": "Routine patrol log entry for season 5 episode 18."
+  },
+  {
+   "season": 5,
+   "number": 19,
+   "title": "Watch Log 5-19",
+   "release_date": "2019-05-10",
+   "summary": "Routine patrol log entry for season 5 episode 19."
+  },
+  {
+   "season": 5,
+   "number": 20,
+   "title": "Watch Log 5-20",
+   "release_date": "2019-05-17",
+   "summary": "Routine patrol log entry for season 5 episode 20."
+  },
+  {
+   "season": 6,
+   "number": 1,
+   "title": "New Horizon",
+   "release_date": "2020-01-04",
+   "summary": "Season six opens with the crew charting an unexplored volcanic archipelago."
+  },
+  {
+   "season": 6,
+   "number": 2,
+   "title": "Watch Log 6-2",
+   "release_date": "2020-01-11",
+   "summary": "Routine patrol log entry for season 6 episode 2."
+  },
+  {
+   "season": 6,
+   "number": 3,
+   "title": "Watch Log 6-3",
+   "release_date": "2020-01-18",
+   "summary": "Routine patrol log entry for season 6 episode 3."
+  },
+  {
+   "season": 6,
+   "number": 4,
+   "title": "Watch Log 6-4",
+   "release_date": "2020-01-25",
+   "summary": "Routine patrol log entry for season 6 episode 4."
+  },
+  {
+   "season": 6,
+   "number": 5,
+   "title": "Watch Log 6-5",
+   "release_date": "2020-02-01",
+   "summary": "Routine patrol log entry for season 6 episode 5."
+  },
+  {
+   "season": 6,
+   "number": 6,
+   "title": "Watch Log 6-6",
+   "release_date": "2020-02-08",
+   "summary": "Routine patrol log entry for season 6 episode 6."
+  },
+  {
+   "season": 6,
+   "number": 7,
+   "title": "Watch Log 6-7",
+   "release_date": "2020-02-15",
+   "summary": "Routine patrol log entry for season 6 episode 7."
+  },
+  {
+   "season": 6,
+   "number": 8,
+   "title": "Silent Cargo",
+   "release_date": "2020-02-22",
+   "summary": "While inspecting the lower hold during a night watch, the engineers discover a stowaway hiding among supply crates."
+  },
+  {
+   "season": 6,
+   "number": 9,
+   "title": "Watch Log 6-9",
+   "release_date": "2020-02-29",
+   "summary": "Routine patrol log entry for season 6 episode 9."
+  },
+  {
+   "season": 6,
+   "number": 10,
+   "title": "Watch Log 6-10",
+   "release_date": "2020-03-07",
+   "summary": "Routine patrol log entry for season 6 episode 10."
+  },
+  {
+   "season": 6,
+   "number": 11,
+   "title": "Watch Log 6-11",
+   "release_date": "2020-03-14",
+   "summary": "Routine patrol log entry for season 6 episode 11."
+  },
+  {
+   "season": 6,
+   "number": 12,
+   "title": "Watch Log 6-12",
+   "release_date": "2020-03-21",
+   "summary": "Routine patrol log entry for season 6 episode 12."
+  },
+  {
+   "season": 6,
+   "number": 13,
+   "title": "Watch Log 6-13",
+   "release_date": "2020-03-28",
+   "summary": "Routine patrol log entry for season 6 episode 13."
+  },
+  {
+   "season": 6,
+   "number": 14,
+   "title": "Watch Log 6-14",
+   "release_date": "2020-04-04",
+   "summary": "Routine patrol log entry for season 6 episode 14."
+  },
+  {
+   "season": 6,
+   "number": 15,
+   "title": "Watch Log 6-15",
+   "release_date": "2020-04-11",
+   "summary": "Routine patrol log entry for season 6 episode 15."
+  },
+  {
+   "season": 6,
+   "number": 16,
+   "title": "Watch Log 6-16",
+   "release_date": "2020-04-18",
+   "summary": "Routine patrol log entry for season 6 episode 16."
+  },
+  {
+   "season": 6,
+   "number": 17,
+   "title": "Watch Log 6-17",
+   "release_date": "2020-04-25",
+   "summary": "Routine patrol log entry for season 6 episode 17."
+  },
+  {
+   "season": 6,
+   "number": 18,
+   "title": "Watch Log 6-18",
+   "release_date": "2020-05-02",
+   "summary": "Routine patrol log entry for season 6 episode 18."
+  },
+  {
+   "season": 6,
+   "number": 19,
+   "title": "Watch Log 6-19",
+   "release_date": "2020-05-09",
+   "summary": "Routine patrol log entry for season 6 episode 19."
+  },
+  {
+   "season": 6,
+   "number": 20,
+   "title": "Watch Log 6-20",
+   "release_date": "2020-05-16",
+   "summary": "Routine patrol log entry for season 6 episode 20."
+  },
+  {
+   "season": 7,
+   "number": 1,
+   "title": "Watch Log 7-1",
+   "release_date": "2021-01-03",
+   "summary": "Routine patrol log entry for season 7 episode 1."
+  },
+  {
+   "season": 7,
+   "number": 2,
+   "title": "Watch Log 7-2",
+   "release_date": "2021-01-10",
+   "summary": "Routine patrol log entry for season 7 episode 2."
+  },
+  {
+   "season": 7,
+   "number": 3,
+   "title": "Watch Log 7-3",
+   "release_date": "2021-01-17",
+   "summary": "Routine patrol log entry for season 7 episode 3."
+  },
+  {
+   "season": 7,
+   "number": 4,
+   "title": "Watch Log 7-4",
+   "release_date": "2021-01-24",
+   "summary": "Routine patrol log entry for season 7 episode 4."
+  },
+  {
+   "season": 7,
+   "number": 5,
+   "title": "Watch Log 7-5",
+   "release_date": "2021-01-31",
+   "summary": "Routine patrol log entry for season 7 episode 5."
+  },
+  {
+   "season": 7,
+   "number": 6,
+   "title": "Watch Log 7-6",
+   "release_date": "2021-02-07",
+   "summary": "Routine patrol log entry for season 7 episode 6."
+  },
+  {
+   "season": 7,
+   "number": 7,
+   "title": "Watch Log 7-7",
+   "release_date": "2021-02-14",
+   "summary": "Routine patrol log entry for season 7 episode 7."
+  },
+  {
+   "season": 7,
+   "number": 8,
+   "title": "Watch Log 7-8",
+   "release_date": "2021-02-21",
+   "summary": "Routine patrol log entry for season 7 episode 8."
+  },
+  {
+   "season": 7,
+   "number": 9,
+   "title": "Watch Log 7-9",
+   "release_date": "2021-02-28",
+   "summary": "Routine patrol log entry for season 7 episode 9."
+  },
+  {
+   "season": 7,
+   "number": 10,
+   "title": "Watch Log 7-10",
+   "release_date": "2021-03-07",
+   "summary": "Routine patrol log entry for season 7 episode 10."
+  },
+  {
+   "season": 7,
+   "number": 11,
+   "title": "Watch Log 7-11",
+   "release_date": "2021-03-14",
+   "summary": "Routine patrol log entry for season 7 episode 11."
+  },
+  {
+   "season": 7,
+   "number": 12,
+   "title": "Blackout Storm",
+   "release_date": "2021-03-21",
+   "summary": "A fierce hurricane knocks out the coastal lighthouse beacon and forces an emergency harbor landing."
+  },
+  {
+   "season": 7,
+   "number": 13,
+   "title": "Watch Log 7-13",
+   "release_date": "2021-03-28",
+   "summary": "Routine patrol log entry for season 7 episode 13."
+  },
+  {
+   "season": 7,
+   "number": 14,
+   "title": "Watch Log 7-14",
+   "release_date": "2021-04-04",
+   "summary": "Routine patrol log entry for season 7 episode 14."
+  },
+  {
+   "season": 7,
+   "number": 15,
+   "title": "Beacon Over Lighthouse",
+   "release_date": "2021-04-11",
+   "summary": "The crew repairs the damaged lighthouse lens before the winter fog returns."
+  },
+  {
+   "season": 7,
+   "number": 16,
+   "title": "Watch Log 7-16",
+   "release_date": "2021-04-18",
+   "summary": "Routine patrol log entry for season 7 episode 16."
+  },
+  {
+   "season": 7,
+   "number": 17,
+   "title": "Watch Log 7-17",
+   "release_date": "2021-04-25",
+   "summary": "Routine patrol log entry for season 7 episode 17."
+  },
+  {
+   "season": 7,
+   "number": 18,
+   "title": "Watch Log 7-18",
+   "release_date": "2021-05-02",
+   "summary": "Routine patrol log entry for season 7 episode 18."
+  },
+  {
+   "season": 7,
+   "number": 19,
+   "title": "Watch Log 7-19",
+   "release_date": "2021-05-09",
+   "summary": "Routine patrol log entry for season 7 episode 19."
+  },
+  {
+   "season": 7,
+   "number": 20,
+   "title": "Final Anchorage",
+   "release_date": "2021-05-16",
+   "summary": "The seven-year expedition concludes as the ship returns home to a quiet harbor."
+  }
  ]
 }

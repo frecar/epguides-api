@@ -85,7 +85,7 @@ Last verified 2026-05-10 (#197).
 ### MCP-side conventions
 
 - Tools always return JSON text content via `content: [{type: "text", text: ...}]` per the MCP spec; clients deserialize.
-- `nlq` falls back to all matching episodes when the LLM is unavailable, matching REST behavior.
+- `nlq` resolves common structured phrases deterministically across all episodes and returns an explicit `nlq_unavailable` / `nlq_candidate_limit_exceeded` error when free-text LLM inference cannot run, matching REST behavior.
 - Tool input schemas live in `epguides_api/mcp/server.py` `_TOOLS`. CI parity test: every REST endpoint adds a comment naming the corresponding MCP tool (or a deliberate-difference rationale).
 
 ## Code Patterns

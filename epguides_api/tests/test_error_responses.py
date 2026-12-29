@@ -233,12 +233,14 @@ class TestEpisodeFilterCombinations:
         assert response.status_code == 422
 
 
-class TestNLQGracefulDegradation:
+class TestNLQExplicitErrors:
     @pytest.mark.asyncio
-    @patch("epguides_api.services.llm_service.parse_natural_language_query")
+    @patch("epguides_api.services.llm_service.filter_episodes_by_natural_language")
     @patch("epguides_api.services.show_service.get_episodes")
-    async def test_nlq_failure_returns_all_episodes(self, mock_get_episodes, mock_llm, async_client: AsyncClient):
-        """When LLM returns None (failure), all episodes are returned."""
+    async def test_nlq_failure_returns_503_unavailable(self, mock_get_episodes, mock_llm, async_client: AsyncClient):
+        """When inference is unavailable, REST returns 503 with nlq_unavailable rather than unfiltered episodes."""
+        from epguides_api.services.llm_service import NaturalLanguageFilterResult, NaturalLanguageFilterStatus
+
         episodes = [
             EpisodeSchema(
                 season=1,
@@ -256,18 +258,26 @@ class TestNLQGracefulDegradation:
             ),
         ]
         mock_get_episodes.return_value = episodes
-        mock_llm.return_value = None
+        mock_llm.return_value = NaturalLanguageFilterResult(
+            episodes=[],
+            status=NaturalLanguageFilterStatus.UNAVAILABLE,
+            source="llm",
+            reason="LLM inference is disabled",
+        )
 
         response = await async_client.get("/shows/test/episodes?nlq=best+episodes")
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data) == 2
+        assert response.status_code == 503
+        body = response.json()
+        assert body["code"] == "nlq_unavailable"
+        assert body["context"]["nlq"] == "best episodes"
 
     @pytest.mark.asyncio
-    @patch("epguides_api.services.llm_service.parse_natural_language_query")
+    @patch("epguides_api.services.llm_service.filter_episodes_by_natural_language")
     @patch("epguides_api.services.show_service.get_episodes")
     async def test_nlq_with_season_filter_prefilters(self, mock_get_episodes, mock_llm, async_client: AsyncClient):
         """NLQ is applied after structured filters."""
+        from epguides_api.services.llm_service import NaturalLanguageFilterResult, NaturalLanguageFilterStatus
+
         episodes = [
             EpisodeSchema(
                 season=1,
@@ -285,13 +295,19 @@ class TestNLQGracefulDegradation:
             ),
         ]
         mock_get_episodes.return_value = episodes
-        mock_llm.return_value = None
+        mock_llm.return_value = NaturalLanguageFilterResult(
+            episodes=[episodes[0].model_dump()],
+            status=NaturalLanguageFilterStatus.OK,
+            source="llm",
+            model_calls=1,
+        )
 
         response = await async_client.get("/shows/test/episodes?season=1&nlq=anything")
         assert response.status_code == 200
         data = response.json()
         assert len(data) == 1
         assert data[0]["season"] == 1
+        assert len(mock_llm.call_args.args[1]) == 1
 
 
 class TestSeasonEndpointEdgeCases:

@@ -1,23 +1,23 @@
 {
  "capability": "nl_query",
  "cases": 50,
- "corpus_sha256": "cafc7f08581766b44ae60e8240c86a86cada15d5fcc94f50b235b4190f58c0fd",
+ "corpus_sha256": "f0f0d0e9deadc82e3a07dc2b82f5a97d008e8590838fc4beaf4b49cdf95d1145",
  "lower_is_better": [],
  "metrics": {
   "f1": {
    "band": 0.05,
-   "mean": 0.9833
+   "mean": 1.0
   },
   "precision": {
    "band": 0.05,
-   "mean": 0.99
+   "mean": 1.0
   },
   "recall": {
    "band": 0.05,
-   "mean": 0.9867
+   "mean": 1.0
   }
  },
- "recorded": "2026-11-28",
+ "recorded": "2026-12-29",
  "reps": 3,
  "schema": "evalkit-baseline:1"
 }
