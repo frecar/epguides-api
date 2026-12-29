@@ -472,7 +472,7 @@ async def get_cache_stats() -> dict[str, Any]:
                 remaining = await redis.ttl(key)
                 masters[name] = remaining != -2
                 if remaining != -2:
-                    ttls["shows_list" if name == "show_list" else name] = remaining if remaining > 0 else "no expiry"
+                    ttls["shows_list" if name == "show_list" else name] = remaining if remaining >= 0 else "no expiry"
             return {
                 "status": "connected",
                 "diagnostics": "restricted",

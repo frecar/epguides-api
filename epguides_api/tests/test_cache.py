@@ -969,3 +969,15 @@ async def test_restricted_diagnostics_empty_and_persistent_master_keys():
     assert result["total_keys"] is None
     assert result["master_caches"] == {"show_list": False, "show_index": True}
     assert result["ttl_seconds"] == {"show_index": "no expiry"}
+
+
+@pytest.mark.asyncio
+async def test_restricted_diagnostics_reports_zero_ttl_as_expiring():
+    redis = AsyncMock()
+    redis.ttl.side_effect = [0, -2]
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", return_value=redis),
+    ):
+        result = await cache.get_cache_stats()
+    assert result["ttl_seconds"] == {"shows_list": 0}
