@@ -121,13 +121,13 @@ async def test_search_shows_opensearch_returns_ranked_shows(mock_client_cls):
     assert [s.epguides_key for s in results] == ["BreakingBad"]
     assert client.post.await_args.args[0] == "/epguides-prod-shows/_search"
 
-    # Zero-hit OpenSearch response returns None so mid-word substring fallback still runs
+    # Healthy zero-hit OpenSearch response returns [] (distinct from None fallback)
     client.post = AsyncMock(return_value=_mock_response(200, {"hits": {"hits": []}}))
     with (
         patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
         patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
     ):
-        assert await search_engine.search_shows_opensearch("eaking") is None
+        assert await search_engine.search_shows_opensearch("nonexistentshowxyz") == []
 
 
 @pytest.mark.asyncio
@@ -351,35 +351,93 @@ async def test_rebuild_shows_index_aborts_before_alias_swap_on_errors(mock_clien
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.search_engine.httpx.AsyncClient")
-async def test_sync_opensearch_index_if_missing_bootstraps_only_when_absent(mock_client_cls):
-    with patch.object(search_engine.settings, "OPENSEARCH_URL", None):
-        assert await search_engine.sync_opensearch_index_if_missing() is False
+async def test_sync_opensearch_index_rebuilds_when_missing_or_stale(mock_client_cls):
+    from redis.exceptions import ConnectionError as RedisConnectionError
 
-    client = _mock_async_client(mock_client_cls)
-    client.get = AsyncMock(return_value=_mock_response(200, {"epguides-prod-shows-1": {}}))
+    with patch.object(search_engine.settings, "OPENSEARCH_URL", None):
+        assert await search_engine.sync_opensearch_index() is False
+
+    shows = [{"epguides_key": "BreakingBad", "title": "Breaking Bad"}]
+    expected_fp = search_engine._catalogue_fingerprint(search_engine._deduplicate_shows(shows))
+
+    # Empty catalogue skips sync
     with (
         patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
         patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(show_service, "_get_all_shows_raw", AsyncMock(return_value=[])),
+    ):
+        assert await search_engine.sync_opensearch_index() is False
+
+    # Matching fingerprint skips rebuild
+    client = _mock_async_client(mock_client_cls)
+    client.get = AsyncMock(
+        return_value=_mock_response(
+            200,
+            {"epguides-prod-shows-1": {"mappings": {"_meta": {"catalogue_sha256": expected_fp}}}},
+        )
+    )
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(show_service, "_get_all_shows_raw", AsyncMock(return_value=shows)),
         patch.object(search_engine, "rebuild_shows_index", AsyncMock()) as mock_rebuild,
     ):
-        assert await search_engine.sync_opensearch_index_if_missing() is False
+        assert await search_engine.sync_opensearch_index() is False
         mock_rebuild.assert_not_awaited()
 
+    # Stale fingerprint triggers rebuild when lock is acquired (and skips when lock held)
+    client.get = AsyncMock(
+        return_value=_mock_response(
+            200,
+            {"epguides-prod-shows-1": {"mappings": {"_meta": {"catalogue_sha256": "outdated"}}}},
+        )
+    )
+    mock_redis = AsyncMock()
+    mock_redis.set.return_value = False
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(show_service, "_get_all_shows_raw", AsyncMock(return_value=shows)),
+        patch.object(search_engine, "get_redis", AsyncMock(return_value=mock_redis)),
+        patch.object(search_engine, "rebuild_shows_index", AsyncMock()) as mock_rebuild,
+    ):
+        assert await search_engine.sync_opensearch_index() is False
+        mock_rebuild.assert_not_awaited()
+
+    # Missing alias (404) rebuilds even if Redis is unavailable for locking
     client.get = AsyncMock(return_value=_mock_response(404, {"error": "missing"}))
     with (
         patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
         patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(show_service, "_get_all_shows_raw", AsyncMock(return_value=shows)),
+        patch.object(search_engine, "get_redis", AsyncMock(side_effect=RedisConnectionError("down"))),
         patch.object(search_engine, "rebuild_shows_index", AsyncMock()) as mock_rebuild,
     ):
-        assert await search_engine.sync_opensearch_index_if_missing() is True
+        assert await search_engine.sync_opensearch_index() is True
         mock_rebuild.assert_awaited_once()
+
+    # Non-200 mapping error or connection error skips gracefully
+    client.get = AsyncMock(return_value=_mock_response(500, text="err"))
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(show_service, "_get_all_shows_raw", AsyncMock(return_value=shows)),
+    ):
+        assert await search_engine.sync_opensearch_index() is False
+
+    # Empty or non-dict mapping payload returns None fingerprint
+    client.get = AsyncMock(return_value=_mock_response(200, {}))
+    assert await search_engine._current_alias_fingerprint(client, "alias") is None
+    client.get = AsyncMock(return_value=_mock_response(200, {"idx": "not-a-dict"}))
+    assert await search_engine._current_alias_fingerprint(client, "alias") is None
 
     client.get = AsyncMock(side_effect=httpx.ConnectError("down"))
     with (
         patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
         patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(show_service, "_get_all_shows_raw", AsyncMock(return_value=shows)),
     ):
-        assert await search_engine.sync_opensearch_index_if_missing() is False
+        assert await search_engine.sync_opensearch_index() is False
 
 
 def test_record_search_engine_fallback_increments_metric():

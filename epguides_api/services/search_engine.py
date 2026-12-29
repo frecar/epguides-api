@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import logging
 import ssl
@@ -19,6 +20,7 @@ import sys
 import time
 import uuid
 from contextlib import suppress
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,7 +28,9 @@ from typing import Any
 
 import httpx
 from pydantic import ValidationError
+from redis.exceptions import RedisError
 
+from epguides_api.core.cache import get_redis
 from epguides_api.core.config import settings
 from epguides_api.core.metrics import record_search_engine_fallback
 from epguides_api.exceptions import EpguidesAPIException
@@ -38,6 +42,8 @@ ALIAS_SUFFIX = "shows"
 BULK_BATCH_SIZE = 2000
 REBUILD_TIMEOUT_SECONDS = 60.0
 DEFAULT_SEARCH_LIMIT = 100
+_SYNC_LOCK_KEY = "epguides:opensearch_sync:lock"
+_SYNC_LOCK_TTL_SECONDS = 120
 
 INDEX_BODY: dict[str, Any] = {
     "settings": {
@@ -231,6 +237,23 @@ def _deduplicate_shows(shows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return unique
 
 
+def _catalogue_fingerprint(unique_shows: list[dict[str, Any]]) -> str:
+    """Stable digest of the indexed show keys and titles for change detection."""
+    digest = hashlib.sha256()
+    for doc in sorted(unique_shows, key=lambda item: item["epguides_key"]):
+        digest.update(doc["epguides_key"].encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(doc["title"].encode("utf-8"))
+        digest.update(b"\n")
+    return digest.hexdigest()[:16]
+
+
+def _index_body_with_fingerprint(fingerprint: str) -> dict[str, Any]:
+    body = deepcopy(INDEX_BODY)
+    body["mappings"]["_meta"] = {"catalogue_sha256": fingerprint}
+    return body
+
+
 async def search_shows_opensearch(query: str, limit: int = DEFAULT_SEARCH_LIMIT) -> list[ShowSchema] | None:
     """Query OpenSearch for fuzzy/ranked show titles; return None to trigger in-memory fallback."""
     global _cooldown_until
@@ -277,13 +300,12 @@ async def search_shows_opensearch(query: str, limit: int = DEFAULT_SEARCH_LIMIT)
     try:
         payload = response.json()
         hits = payload["hits"]["hits"]
-        results = [ShowSchema(**hit["_source"]) for hit in hits]
+        return [ShowSchema(**hit["_source"]) for hit in hits]
     except (ValueError, KeyError, TypeError, ValidationError) as exc:
         _cooldown_until = time.monotonic() + config.cooldown_seconds
         record_search_engine_fallback("malformed_response")
         logger.warning("OpenSearch returned malformed search payload (%s); falling back to in-memory search", exc)
         return None
-    return results or None
 
 
 async def _find_existing_alias_indices(client: httpx.AsyncClient, alias: str) -> list[str]:
@@ -312,6 +334,7 @@ async def rebuild_shows_index(
         shows = await show_service._get_all_shows_raw()
 
     unique_shows = _deduplicate_shows(shows)
+    fingerprint = _catalogue_fingerprint(unique_shows)
     stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
     new_index = f"{resolved.alias}-{stamp}-{uuid.uuid4().hex[:6]}"
     started = time.perf_counter()
@@ -322,7 +345,7 @@ async def rebuild_shows_index(
         verify=_ssl_verify(resolved.ca_file),
         timeout=REBUILD_TIMEOUT_SECONDS,
     ) as client:
-        create_resp = await client.put(f"/{new_index}", json=INDEX_BODY)
+        create_resp = await client.put(f"/{new_index}", json=_index_body_with_fingerprint(fingerprint))
         if create_resp.status_code not in (200, 201):
             raise SearchEngineRequestError(
                 "PUT", f"/{new_index}", f"HTTP {create_resp.status_code}: {create_resp.text[:200]}"
@@ -402,11 +425,45 @@ async def rebuild_shows_index(
     )
 
 
-async def sync_opensearch_index_if_missing() -> bool:
-    """Bootstrap the OpenSearch alias when configured and absent; no-op when unconfigured or already present."""
+async def _current_alias_fingerprint(client: httpx.AsyncClient, alias: str) -> str | None:
+    response = await client.get(f"/{alias}/_mapping")
+    if response.status_code == 404:
+        return None
+    if response.status_code != 200:
+        raise SearchEngineRequestError(
+            "GET", f"/{alias}/_mapping", f"HTTP {response.status_code}: {response.text[:200]}"
+        )
+    data = response.json()
+    if not isinstance(data, dict) or not data:
+        return None
+    first = next(iter(data.values()))
+    if not isinstance(first, dict):
+        return None
+    meta = first.get("mappings", {}).get("_meta", {})
+    value = meta.get("catalogue_sha256") if isinstance(meta, dict) else None
+    return value if isinstance(value, str) else None
+
+
+async def _acquire_sync_lock() -> bool:
+    try:
+        redis = await get_redis()
+        return bool(await redis.set(_SYNC_LOCK_KEY, "1", nx=True, ex=_SYNC_LOCK_TTL_SECONDS))
+    except RedisError:
+        return True
+
+
+async def sync_opensearch_index() -> bool:
+    """Rebuild the OpenSearch alias when configured and missing or behind the current show catalogue."""
     config = get_opensearch_config()
     if config is None:
         return False
+
+    from epguides_api.services import show_service
+
+    shows = await show_service._get_all_shows_raw()
+    if not shows:
+        return False
+    expected_fingerprint = _catalogue_fingerprint(_deduplicate_shows(shows))
 
     try:
         async with httpx.AsyncClient(
@@ -415,14 +472,15 @@ async def sync_opensearch_index_if_missing() -> bool:
             verify=_ssl_verify(config.ca_file),
             timeout=config.timeout_seconds,
         ) as client:
-            existing = await _find_existing_alias_indices(client, config.alias)
-        if existing:
+            current = await _current_alias_fingerprint(client, config.alias)
+        if current == expected_fingerprint:
             return False
-
-        await rebuild_shows_index(config=config)
+        if not await _acquire_sync_lock():
+            return False
+        await rebuild_shows_index(shows=shows, config=config)
         return True
     except (httpx.HTTPError, SearchEngineError) as exc:
-        logger.warning("OpenSearch alias sync skipped due to error: %s", exc)
+        logger.warning("OpenSearch index sync skipped due to error: %s", exc)
         return False
 
 
