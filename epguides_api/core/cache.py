@@ -24,7 +24,13 @@ from redis.asyncio import ConnectionPool, Redis, SSLConnection
 from redis.exceptions import RedisError
 
 from epguides_api.core.config import settings
-from epguides_api.core.metrics import record_cache_hit, record_cache_miss, update_cache_age_gauge
+from epguides_api.core.metrics import (
+    mark_restricted_cache_age_unavailable,
+    record_cache_hit,
+    record_cache_miss,
+    set_restricted_cache_age_snapshot,
+    update_cache_age_gauge,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +70,132 @@ _CACHE_AGE_LOCK_KEY = "epguides:cache_age_scan:lock"
 _CACHE_AGE_LOCK_TTL = 260
 
 _SCAN_PREFIXES = ("show", "episodes", "seasons", "search", "shows")
+_KNOWN_TRACKED_KEYS: dict[str, tuple[str, ...]] = {"shows": ("shows:all:raw",)}
+_CACHE_AGE_INDEX_KEY = "epguides:cache_age_index:{cache_type}"
+_RESTRICTED_PRUNE_BATCH_SIZE = 128
+_RESTRICTED_MAX_PRUNE_BATCHES = 200
+
+_SET_TRACKED_CACHE_KEY = """
+local ttl = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ttl)
+redis.call('ZADD', KEYS[2], now, KEYS[1])
+local index_ttl = redis.call('TTL', KEYS[2])
+if index_ttl < ttl then
+    redis.call('EXPIRE', KEYS[2], ttl)
+end
+return 1
+"""
+
+_GET_TRACKED_CACHE_KEY = """
+local val = redis.call('GET', KEYS[1])
+if not val then
+    redis.call('ZREM', KEYS[2], KEYS[1])
+    return nil
+end
+if not redis.call('ZSCORE', KEYS[2], KEYS[1]) then
+    local remaining = redis.call('TTL', KEYS[1])
+    if remaining > 0 then
+        local now = tonumber(ARGV[1])
+        local min_ttl = tonumber(ARGV[2])
+        local ttl_30d = tonumber(ARGV[3])
+        local ttl_1y = tonumber(ARGV[4])
+        local class_ttl = min_ttl
+        if remaining > ttl_30d then
+            class_ttl = ttl_1y
+        elseif remaining > class_ttl then
+            class_ttl = ttl_30d
+        end
+        local age = math.max(0, class_ttl - remaining)
+        redis.call('ZADD', KEYS[2], 'NX', now - age, KEYS[1])
+        local index_ttl = redis.call('TTL', KEYS[2])
+        if index_ttl < remaining then
+            redis.call('EXPIRE', KEYS[2], remaining)
+        end
+    end
+end
+return val
+"""
+
+_EXTEND_TRACKED_CACHE_TTL = """
+local new_ttl = tonumber(ARGV[1])
+local remaining = redis.call('TTL', KEYS[1])
+if remaining == -2 then
+    redis.call('ZREM', KEYS[2], KEYS[1])
+    return 0
+end
+if not redis.call('ZSCORE', KEYS[2], KEYS[1]) and remaining > 0 then
+    local now = tonumber(ARGV[2])
+    local min_ttl = tonumber(ARGV[3])
+    local ttl_30d = tonumber(ARGV[4])
+    local ttl_1y = tonumber(ARGV[5])
+    local class_ttl = min_ttl
+    if remaining > ttl_30d then
+        class_ttl = ttl_1y
+    elseif remaining > class_ttl then
+        class_ttl = ttl_30d
+    end
+    local age = math.max(0, class_ttl - remaining)
+    redis.call('ZADD', KEYS[2], 'NX', now - age, KEYS[1])
+end
+local extended = redis.call('EXPIRE', KEYS[1], new_ttl)
+if extended == 1 and redis.call('ZSCORE', KEYS[2], KEYS[1]) then
+    local index_ttl = redis.call('TTL', KEYS[2])
+    if index_ttl < new_ttl then
+        redis.call('EXPIRE', KEYS[2], new_ttl)
+    end
+end
+return extended
+"""
+
+_DELETE_TRACKED_CACHE_KEY = """
+local deleted = redis.call('DEL', KEYS[1])
+redis.call('ZREM', KEYS[2], KEYS[1])
+return deleted
+"""
+
+_SYNC_KNOWN_TRACKED_KEY = """
+local remaining = redis.call('TTL', KEYS[1])
+if remaining == -2 then
+    redis.call('ZREM', KEYS[2], KEYS[1])
+    return 0
+end
+if not redis.call('ZSCORE', KEYS[2], KEYS[1]) and remaining > 0 then
+    local now = tonumber(ARGV[1])
+    local min_ttl = tonumber(ARGV[2])
+    local ttl_30d = tonumber(ARGV[3])
+    local ttl_1y = tonumber(ARGV[4])
+    local class_ttl = min_ttl
+    if remaining > ttl_30d then
+        class_ttl = ttl_1y
+    elseif remaining > class_ttl then
+        class_ttl = ttl_30d
+    end
+    local age = math.max(0, class_ttl - remaining)
+    redis.call('ZADD', KEYS[2], 'NX', now - age, KEYS[1])
+    local index_ttl = redis.call('TTL', KEYS[2])
+    if index_ttl < remaining then
+        redis.call('EXPIRE', KEYS[2], remaining)
+    end
+end
+return 1
+"""
+
+_PRUNE_EXPIRED_INDEX_MEMBER = """
+if redis.call('EXISTS', KEYS[2]) == 0 then
+    return redis.call('ZREM', KEYS[1], KEYS[2])
+end
+return 0
+"""
 
 _UPSTREAM_LAST_SUCCESS_KEY = "health:upstream_last_success:{source}"
 _WRITE_LATEST_UPSTREAM_SUCCESS = """
 local previous = tonumber(redis.call('GET', KEYS[1]))
-local clock = redis.call('TIME')
-local now = tonumber(clock[1]) + tonumber(clock[2]) / 1000000
+local ok, clock = pcall(redis.call, 'TIME')
+local now = tonumber(ARGV[1]) + 60
+if ok then
+    now = tonumber(clock[1]) + tonumber(clock[2]) / 1000000
+end
 if not previous or not (previous > 0 and previous <= now) or tonumber(ARGV[1]) > previous then
     redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 end
@@ -152,6 +278,21 @@ async def close_redis_pool() -> None:
         _redis_pool = None
 
 
+def _cache_age_index_key(cache_key: str) -> str | None:
+    if ":" not in cache_key:
+        return None
+    cache_type = cache_key.split(":", 1)[0]
+    if cache_type not in _SCAN_PREFIXES:
+        return None
+    return _CACHE_AGE_INDEX_KEY.format(cache_type=cache_type)
+
+
+def _min_class_ttl_for_key(cache_key: str) -> int:
+    if cache_key == "shows:all:raw":
+        return TTL_30_DAYS
+    return TTL_7_DAYS
+
+
 async def invalidate_cache(key_prefix: str, key_suffix: str) -> bool:
     """
     Invalidate a specific cache entry.
@@ -166,7 +307,11 @@ async def invalidate_cache(key_prefix: str, key_suffix: str) -> bool:
     try:
         redis = await get_redis()
         cache_key = f"{key_prefix}:{key_suffix}"
-        deleted = await redis.delete(cache_key)
+        index_key = _cache_age_index_key(cache_key) if settings.REDIS_RESTRICTED_DIAGNOSTICS else None
+        if index_key is not None:
+            deleted = int(await redis.eval(_DELETE_TRACKED_CACHE_KEY, 2, cache_key, index_key))
+        else:
+            deleted = await redis.delete(cache_key)
         if deleted:
             logger.info("Invalidated cache: %s", cache_key)
         return bool(deleted > 0)
@@ -190,7 +335,23 @@ async def extend_cache_ttl(key_prefix: str, key_suffix: str, new_ttl: int) -> bo
     try:
         redis = await get_redis()
         cache_key = f"{key_prefix}:{key_suffix}"
-        result = await redis.expire(cache_key, new_ttl)
+        index_key = _cache_age_index_key(cache_key) if settings.REDIS_RESTRICTED_DIAGNOSTICS else None
+        if index_key is not None:
+            result = bool(
+                await redis.eval(
+                    _EXTEND_TRACKED_CACHE_TTL,
+                    2,
+                    cache_key,
+                    index_key,
+                    new_ttl,
+                    str(time.time()),
+                    _min_class_ttl_for_key(cache_key),
+                    TTL_30_DAYS,
+                    TTL_1_YEAR,
+                )
+            )
+        else:
+            result = await redis.expire(cache_key, new_ttl)
         if result:
             logger.info("Extended cache TTL for %s to %d seconds", cache_key, new_ttl)
         return result
@@ -203,6 +364,22 @@ async def cache_get(key: str) -> str | None:
     """Get raw value from cache, or None on miss/error."""
     try:
         redis = await get_redis()
+        index_key = _cache_age_index_key(key) if settings.REDIS_RESTRICTED_DIAGNOSTICS else None
+        if index_key is not None:
+            result = cast(
+                "str | None",
+                await redis.eval(
+                    _GET_TRACKED_CACHE_KEY,
+                    2,
+                    key,
+                    index_key,
+                    str(time.time()),
+                    _min_class_ttl_for_key(key),
+                    TTL_30_DAYS,
+                    TTL_1_YEAR,
+                ),
+            )
+            return result
         result = cast("str | None", await redis.get(key))
         return result
     except RedisError as e:
@@ -214,6 +391,10 @@ async def cache_set(key: str, value: str, ttl: int) -> None:
     """Set value in cache with TTL. Fails silently."""
     try:
         redis = await get_redis()
+        index_key = _cache_age_index_key(key) if settings.REDIS_RESTRICTED_DIAGNOSTICS else None
+        if index_key is not None:
+            await redis.eval(_SET_TRACKED_CACHE_KEY, 2, key, index_key, value, ttl, str(time.time()))
+            return
         await redis.set(key, value, ex=ttl)
     except RedisError as e:
         logger.warning("Cache write error for %s: %s", key, e)
@@ -221,8 +402,21 @@ async def cache_set(key: str, value: str, ttl: int) -> None:
 
 async def cache_delete(*keys: str) -> None:
     """Delete one or more cache keys. Fails silently."""
+    if not keys:
+        return
     try:
         redis = await get_redis()
+        if settings.REDIS_RESTRICTED_DIAGNOSTICS:
+            untracked: list[str] = []
+            for key in keys:
+                index_key = _cache_age_index_key(key)
+                if index_key is not None:
+                    await redis.eval(_DELETE_TRACKED_CACHE_KEY, 2, key, index_key)
+                else:
+                    untracked.append(key)
+            if untracked:
+                await redis.delete(*untracked)
+            return
         await redis.delete(*keys)
     except RedisError as e:
         logger.warning("Cache delete error: %s", e)
@@ -513,6 +707,7 @@ async def get_cache_stats() -> dict[str, Any]:
 
         return {
             "status": "connected",
+            "diagnostics": "full",
             "total_keys": len(key_strings),
             "cached_items": {
                 "shows": shows_cached,
@@ -559,19 +754,99 @@ def _classify_ttl(remaining: int) -> int:
     return TTL_7_DAYS
 
 
+async def _measure_restricted_cache_type_age(redis: Redis, cache_type: str, now: float) -> tuple[bool, float | None]:
+    """Find the oldest live tracked entry for ``cache_type`` and atomically prune expired heads.
+
+    Returns ``(complete, age_seconds)``. ``complete=False`` means the prune budget was
+    exhausted before reaching a live entry or the end of the index, so the age is unknown.
+    """
+    index_key = _CACHE_AGE_INDEX_KEY.format(cache_type=cache_type)
+    for _ in range(_RESTRICTED_MAX_PRUNE_BATCHES):
+        entries = cast(
+            "list[tuple[str, float]]",
+            await redis.zrange(index_key, 0, _RESTRICTED_PRUNE_BATCH_SIZE - 1, withscores=True),
+        )
+        if not entries:
+            return True, None
+
+        pipe = redis.pipeline(transaction=False)
+        for key, _score in entries:
+            pipe.exists(key)
+        exists_flags = cast("list[int]", await pipe.execute())
+
+        expired_keys: list[str] = []
+        oldest_live_score: float | None = None
+        for (key, score), is_live in zip(entries, exists_flags, strict=True):
+            if is_live:
+                oldest_live_score = float(score)
+                break
+            expired_keys.append(key)
+
+        if expired_keys:
+            prune_pipe = redis.pipeline(transaction=False)
+            for key in expired_keys:
+                prune_pipe.eval(_PRUNE_EXPIRED_INDEX_MEMBER, 2, index_key, key)
+            await prune_pipe.execute()
+
+        if oldest_live_score is not None:
+            return True, float(max(0.0, now - oldest_live_score))
+        if len(entries) < _RESTRICTED_PRUNE_BATCH_SIZE:
+            return True, None
+
+    logger.warning("Restricted cache-age prune budget exhausted for %s", cache_type)
+    return False, None
+
+
+async def _measure_restricted_cache_ages(redis: Redis) -> tuple[bool, dict[str, float]]:
+    """Measure oldest live entry age per tracked prefix without KEYS or SCAN."""
+    now = time.time()
+    for cache_type, keys in _KNOWN_TRACKED_KEYS.items():
+        index_key = _CACHE_AGE_INDEX_KEY.format(cache_type=cache_type)
+        for key in keys:
+            await redis.eval(
+                _SYNC_KNOWN_TRACKED_KEY,
+                2,
+                key,
+                index_key,
+                str(now),
+                _min_class_ttl_for_key(key),
+                TTL_30_DAYS,
+                TTL_1_YEAR,
+            )
+
+    ages: dict[str, float] = {}
+    all_complete = True
+    for cache_type in _SCAN_PREFIXES:
+        complete, age = await _measure_restricted_cache_type_age(redis, cache_type, now)
+        if not complete:
+            all_complete = False
+        elif age is not None:
+            ages[cache_type] = age
+    return all_complete, ages
+
+
 async def refresh_cache_age_gauges() -> None:
-    """Scan Redis TTLs and update the cache-age Prometheus gauge.
+    """Refresh the cache-age Prometheus signal.
 
-    Uses a Redis NX lock so only one uvicorn worker runs the scan per
-    300-second interval. The lock expires naturally (_CACHE_AGE_LOCK_TTL)
-    rather than being explicitly released, so a crash or long scan does
-    not permanently block subsequent workers.
+    In default mode, scans Redis TTLs behind a Redis NX lock so only one uvicorn
+    worker runs the scan per 300-second interval.
 
-    Age is derived from TTL math: age = class_ttl - remaining_ttl.
-    The gauge is set to the age of the oldest (smallest remaining TTL)
-    entry per resource type.
+    In restricted diagnostics mode, reads the per-type cache-age sorted-set
+    indexes and known master keys without KEYS or SCAN, atomically pruning
+    expired entries. Any Redis error or incomplete prune marks restricted
+    cache-age diagnostics unavailable so stale values are never served.
     """
     if settings.REDIS_RESTRICTED_DIAGNOSTICS:
+        try:
+            redis = await get_redis()
+            complete, ages = await _measure_restricted_cache_ages(redis)
+            if complete:
+                set_restricted_cache_age_snapshot(ages)
+            else:
+                mark_restricted_cache_age_unavailable()
+        except RedisError as e:
+            mark_restricted_cache_age_unavailable()
+            logger.warning("Failed to refresh restricted cache age gauges: %s", e)
         return
 
     try:

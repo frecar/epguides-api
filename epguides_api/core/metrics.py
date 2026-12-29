@@ -49,6 +49,7 @@ default in-process registry — same behavior as before.
 import os
 import time
 from enum import StrEnum
+from threading import Lock
 
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -119,6 +120,17 @@ CACHE_OLDEST_ENTRY_AGE = Gauge(
     multiprocess_mode="max",
 )
 
+_CACHE_OLDEST_AGE_HELP = (
+    b"# HELP epguides_cache_oldest_entry_age_seconds "
+    b"Age in seconds of the oldest live tracked cache entry (writes, read hits, TTL extensions, and known master keys), "
+    b"per resource type\n"
+    b"# TYPE epguides_cache_oldest_entry_age_seconds gauge\n"
+)
+
+_restricted_cache_age_lock = Lock()
+_restricted_cache_age_available: bool = False
+_restricted_cache_ages: dict[str, float] = {}
+
 INGEST_LAST_SUCCESS = Gauge(
     "epguides_ingest_last_success_timestamp",
     "Unix epoch of the most recent successful upstream fetch per source "
@@ -163,6 +175,28 @@ def update_cache_age_gauge(type_ages: dict[str, float]) -> None:
     """Set the cache age gauge for each resource type. Called by the background task."""
     for cache_type, age_seconds in type_ages.items():
         CACHE_OLDEST_ENTRY_AGE.labels(type=cache_type).set(age_seconds)
+
+
+def set_restricted_cache_age_snapshot(type_ages: dict[str, float]) -> None:
+    """Record a fresh restricted-mode cache-age measurement (empty dict means live empty cache)."""
+    with _restricted_cache_age_lock:
+        global _restricted_cache_age_available, _restricted_cache_ages
+        _restricted_cache_age_available = True
+        _restricted_cache_ages = dict(type_ages)
+
+
+def mark_restricted_cache_age_unavailable() -> None:
+    """Clear restricted-mode cache-age samples so unavailable measurements never look healthy or zero."""
+    with _restricted_cache_age_lock:
+        global _restricted_cache_age_available, _restricted_cache_ages
+        _restricted_cache_age_available = False
+        _restricted_cache_ages = {}
+
+
+def get_restricted_cache_age_snapshot() -> tuple[bool, dict[str, float]]:
+    """Return ``(available, {type: oldest_age_seconds})`` for restricted-mode rendering."""
+    with _restricted_cache_age_lock:
+        return _restricted_cache_age_available, dict(_restricted_cache_ages)
 
 
 def cache_type_from_key(cache_key: str) -> str:
@@ -222,6 +256,19 @@ def record_by_imdb_bridge_miss() -> None:
     BY_IMDB_BRIDGE_MISS.inc()
 
 
+def _strip_cache_age_family(body: bytes) -> bytes:
+    prefixes = (
+        b"# HELP epguides_cache_oldest_entry_age_seconds ",
+        b"# TYPE epguides_cache_oldest_entry_age_seconds ",
+        b"epguides_cache_oldest_entry_age_seconds{",
+    )
+    filtered = [line for line in body.split(b"\n") if not line.startswith(prefixes)]
+    result = b"\n".join(filtered)
+    if result and not result.endswith(b"\n"):
+        result += b"\n"
+    return result
+
+
 def render_metrics() -> tuple[bytes, str]:
     """Return the current metrics in Prometheus exposition format.
 
@@ -238,15 +285,27 @@ def render_metrics() -> tuple[bytes, str]:
         body = generate_latest(registry)
     else:
         body = generate_latest(REGISTRY)
+
     if settings.REDIS_RESTRICTED_DIAGNOSTICS:
-        body = b"\n".join(
-            line for line in body.split(b"\n") if not line.startswith(b"epguides_cache_oldest_entry_age_seconds{")
-        )
-    available = b"0" if settings.REDIS_RESTRICTED_DIAGNOSTICS else b"1"
+        body = _strip_cache_age_family(body)
+        is_available, ages = get_restricted_cache_age_snapshot()
+        if is_available:
+            body += _CACHE_OLDEST_AGE_HELP
+            for cache_type, age_seconds in sorted(ages.items()):
+                body += f'epguides_cache_oldest_entry_age_seconds{{type="{cache_type}"}} {age_seconds}\n'.encode()
+        available = b"1" if is_available else b"0"
+        mode = b"restricted_index"
+    else:
+        available = b"1"
+        mode = b"scan"
+
     body += (
-        b"# HELP epguides_cache_age_diagnostics_enabled Whether cache-age discovery is enabled.\n"
+        b"# HELP epguides_cache_age_diagnostics_enabled Whether cache-age diagnostics are available.\n"
         b"# TYPE epguides_cache_age_diagnostics_enabled gauge\n"
         b"epguides_cache_age_diagnostics_enabled " + available + b"\n"
+        b"# HELP epguides_cache_age_diagnostics_mode Active cache-age measurement mode.\n"
+        b"# TYPE epguides_cache_age_diagnostics_mode gauge\n"
+        b'epguides_cache_age_diagnostics_mode{mode="' + mode + b'"} 1\n'
     )
     return body, CONTENT_TYPE_LATEST
 

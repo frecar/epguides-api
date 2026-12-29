@@ -924,6 +924,7 @@ async def test_cache_decorator_serves_the_value_it_stored():
 async def test_restricted_diagnostics_use_only_known_keys():
     redis = AsyncMock()
     redis.ttl.side_effect = [42, -2]
+    redis.zrange.return_value = []
     with (
         patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
         patch.object(cache, "get_redis", return_value=redis),
@@ -931,6 +932,7 @@ async def test_restricted_diagnostics_use_only_known_keys():
         result = await cache.get_cache_stats()
         await cache.refresh_cache_age_gauges()
     assert result["status"] == "connected"
+    assert result["diagnostics"] == "restricted"
     assert result["total_keys"] is None
     assert all(value is None for value in result["cached_items"].values())
     assert result["memory"] == {"used": None, "peak": None}
@@ -941,6 +943,273 @@ async def test_restricted_diagnostics_use_only_known_keys():
     redis.info.assert_not_called()
     redis.scan_iter.assert_not_called()
     redis.set.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_restricted_cache_operations_maintain_age_index():
+    redis = AsyncMock()
+    redis.eval.side_effect = [1, "cached-val", 1, 1, 1]
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", return_value=redis),
+    ):
+        await cache.cache_set("show:dexter", "payload", cache.TTL_7_DAYS)
+        assert await cache.cache_get("show:dexter") == "cached-val"
+        assert await cache.extend_cache_ttl("show", "dexter", cache.TTL_1_YEAR) is True
+        assert await cache.invalidate_cache("show", "dexter") is True
+        await cache.cache_delete("episodes:dexter", "episodes_raw:dexter")
+        await cache.cache_delete()
+
+    assert redis.eval.await_count == 5
+    assert redis.eval.await_args_list[0].args[:4] == (
+        cache._SET_TRACKED_CACHE_KEY,
+        2,
+        "show:dexter",
+        "epguides:cache_age_index:show",
+    )
+    assert redis.eval.await_args_list[1].args[:4] == (
+        cache._GET_TRACKED_CACHE_KEY,
+        2,
+        "show:dexter",
+        "epguides:cache_age_index:show",
+    )
+    assert redis.eval.await_args_list[2].args[:5] == (
+        cache._EXTEND_TRACKED_CACHE_TTL,
+        2,
+        "show:dexter",
+        "epguides:cache_age_index:show",
+        cache.TTL_1_YEAR,
+    )
+    assert redis.eval.await_args_list[3].args[:4] == (
+        cache._DELETE_TRACKED_CACHE_KEY,
+        2,
+        "show:dexter",
+        "epguides:cache_age_index:show",
+    )
+    assert redis.eval.await_args_list[4].args[:4] == (
+        cache._DELETE_TRACKED_CACHE_KEY,
+        2,
+        "episodes:dexter",
+        "epguides:cache_age_index:episodes",
+    )
+    redis.delete.assert_awaited_once_with("episodes_raw:dexter")
+
+
+@pytest.mark.asyncio
+async def test_restricted_cache_age_prunes_expired_head_and_reports_oldest_live():
+    from epguides_api.core.metrics import get_restricted_cache_age_snapshot
+
+    now = 1_700_000_000.0
+    redis = AsyncMock()
+    redis.eval.return_value = 1
+
+    async def _zrange(index_key, start, end, withscores=False):
+        if index_key == "epguides:cache_age_index:show":
+            return [("show:expired", now - 9000.0), ("show:stale", now - 3600.0), ("show:fresh", now - 10.0)]
+        return []
+
+    redis.zrange.side_effect = _zrange
+
+    exists_pipe = MagicMock()
+    exists_pipe.execute = AsyncMock(return_value=[0, 1, 1])
+    prune_pipe = MagicMock()
+    prune_pipe.execute = AsyncMock(return_value=[1])
+    redis.pipeline = MagicMock(side_effect=[exists_pipe, prune_pipe])
+
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", return_value=redis),
+        patch.object(cache.time, "time", return_value=now),
+    ):
+        await cache.refresh_cache_age_gauges()
+
+    available, ages = get_restricted_cache_age_snapshot()
+    assert available is True
+    assert ages == {"show": 3600.0}
+    prune_pipe.eval.assert_called_once_with(
+        cache._PRUNE_EXPIRED_INDEX_MEMBER,
+        2,
+        "epguides:cache_age_index:show",
+        "show:expired",
+    )
+
+
+@pytest.mark.asyncio
+async def test_restricted_cache_age_handles_all_expired_and_budget_exhaustion():
+    from epguides_api.core.metrics import get_restricted_cache_age_snapshot
+
+    now = 1_700_000_000.0
+    redis = AsyncMock()
+    redis.eval.return_value = 1
+    redis.zrange.side_effect = [
+        [("show:gone", now - 5000.0)],
+        [],
+        [],
+        [],
+        [],
+    ]
+    exists_pipe = MagicMock()
+    exists_pipe.execute = AsyncMock(return_value=[0])
+    prune_pipe = MagicMock()
+    prune_pipe.execute = AsyncMock(return_value=[1])
+    redis.pipeline = MagicMock(side_effect=[exists_pipe, prune_pipe])
+
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", return_value=redis),
+        patch.object(cache.time, "time", return_value=now),
+    ):
+        await cache.refresh_cache_age_gauges()
+
+    available, ages = get_restricted_cache_age_snapshot()
+    assert available is True
+    assert ages == {}
+
+    redis_full = AsyncMock()
+    redis_full.eval.return_value = 1
+    redis_full.zrange.return_value = [("show:e1", now - 10.0), ("show:e2", now - 5.0)]
+    exists_pipe_full = MagicMock()
+    exists_pipe_full.execute = AsyncMock(return_value=[0, 0])
+    prune_pipe_full = MagicMock()
+    prune_pipe_full.execute = AsyncMock(return_value=[1, 1])
+    redis_full.pipeline = MagicMock(side_effect=[exists_pipe_full, prune_pipe_full] * 5)
+
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", return_value=redis_full),
+        patch.object(cache, "_RESTRICTED_PRUNE_BATCH_SIZE", 2),
+        patch.object(cache, "_RESTRICTED_MAX_PRUNE_BATCHES", 1),
+    ):
+        await cache.refresh_cache_age_gauges()
+
+    available_after, ages_after = get_restricted_cache_age_snapshot()
+    assert available_after is False
+    assert ages_after == {}
+
+
+@pytest.mark.asyncio
+async def test_restricted_cache_age_marks_unavailable_on_redis_error(caplog):
+    import logging
+
+    from epguides_api.core.metrics import get_restricted_cache_age_snapshot, set_restricted_cache_age_snapshot
+
+    set_restricted_cache_age_snapshot({"show": 120.0})
+    with (
+        patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+        patch.object(cache, "get_redis", side_effect=RedisConnectionError("redis down")),
+        caplog.at_level(logging.WARNING, logger="epguides_api.core.cache"),
+    ):
+        await cache.refresh_cache_age_gauges()
+
+    available, ages = get_restricted_cache_age_snapshot()
+    assert available is False
+    assert ages == {}
+    assert "Failed to refresh restricted cache age gauges" in caplog.text
+
+
+def test_min_class_ttl_for_key_distinguishes_master_show_list():
+    assert cache._min_class_ttl_for_key("shows:all:raw") == cache.TTL_30_DAYS
+    assert cache._min_class_ttl_for_key("show:dexter") == cache.TTL_7_DAYS
+    assert cache._cache_age_index_key("show_index") is None
+    assert cache._cache_age_index_key("tvmaze_show:1") is None
+    assert cache._cache_age_index_key("show:dexter") == "epguides:cache_age_index:show"
+
+
+@pytest.mark.asyncio
+async def test_restricted_cache_age_lifecycle_against_real_redis():
+    """Exercises existing entries, empty cache, expiry, TTL extension, stale entry + fresh upstream, and concurrency."""
+    from epguides_api.core.metrics import (
+        get_restricted_cache_age_snapshot,
+        mark_restricted_cache_age_unavailable,
+        record_upstream_request,
+    )
+
+    redis = await cache.get_redis()
+    try:
+        await redis.ping()
+    except RedisError:
+        skip_or_fail_without_redis("Redis is unavailable")
+
+    token = uuid4().hex[:8]
+    legacy_show = f"show:legacy-{token}"
+    fresh_show = f"show:fresh-{token}"
+    legacy_ep = f"episodes:legacy-{token}"
+    expiring_season = f"seasons:short-{token}"
+    concurrent_prefix = f"search:conc-{token}-"
+    index_keys = [cache._CACHE_AGE_INDEX_KEY.format(cache_type=t) for t in cache._SCAN_PREFIXES]
+    cleanup_keys = [
+        "shows:all:raw",
+        legacy_show,
+        fresh_show,
+        legacy_ep,
+        expiring_season,
+        *(f"{concurrent_prefix}{i}" for i in range(5)),
+        *index_keys,
+    ]
+    await redis.delete(*cleanup_keys)
+    mark_restricted_cache_age_unavailable()
+
+    try:
+        with patch.object(cache.settings, "REDIS_RESTRICTED_DIAGNOSTICS", True):
+            # Empty cache: available=True, no zero values
+            await cache.refresh_cache_age_gauges()
+            available, ages = get_restricted_cache_age_snapshot()
+            assert available is True
+            assert ages == {}
+
+            # Seed pre-existing entries bypassing restricted index
+            await redis.set("shows:all:raw", "[]", ex=cache.TTL_30_DAYS - 86400 * 5)
+            await redis.set(legacy_show, "{}", ex=cache.TTL_7_DAYS - 86400 * 4)
+            await redis.set(legacy_ep, "[]", ex=cache.TTL_7_DAYS - 86400 * 3)
+
+            # Known master key is detected proactively without read
+            await cache.refresh_cache_age_gauges()
+            _, ages = get_restricted_cache_age_snapshot()
+            assert 86400 * 5 - 30 <= ages["shows"] <= 86400 * 5 + 30
+            assert "show" not in ages
+
+            # Existing show backfilled on cache_get; existing episodes backfilled before TTL extension
+            assert await cache.cache_get(legacy_show) == "{}"
+            assert await cache.extend_cache_ttl("episodes", f"legacy-{token}", cache.TTL_1_YEAR) is True
+            assert await redis.ttl(cache._CACHE_AGE_INDEX_KEY.format(cache_type="episodes")) > cache.TTL_30_DAYS
+
+            # Fresh upstream activity + brand-new entry must not hide stale existing show
+            await cache.mark_upstream_success("epguides")
+            record_upstream_request("epguides", "success")
+            await cache.cache_set(fresh_show, "{}", cache.TTL_7_DAYS)
+            assert await cache.extend_cache_ttl("show", f"legacy-{token}", cache.TTL_1_YEAR) is True
+
+            await cache.refresh_cache_age_gauges()
+            _, ages = get_restricted_cache_age_snapshot()
+            assert 86400 * 4 - 30 <= ages["show"] <= 86400 * 4 + 30
+            assert 86400 * 3 - 30 <= ages["episodes"] <= 86400 * 3 + 30
+
+            # Natural expiry prunes expired member and omits empty type
+            await cache.cache_set(expiring_season, "[]", 1)
+            await cache.refresh_cache_age_gauges()
+            assert "seasons" in get_restricted_cache_age_snapshot()[1]
+            await asyncio.sleep(1.3)
+            await cache.refresh_cache_age_gauges()
+            assert "seasons" not in get_restricted_cache_age_snapshot()[1]
+
+            # Explicit delete advances oldest live entry
+            assert await cache.invalidate_cache("show", f"legacy-{token}") is True
+            await cache.refresh_cache_age_gauges()
+            assert get_restricted_cache_age_snapshot()[1]["show"] < 30
+
+            # Concurrency: overlapping writes, reads, deletes, extends, refreshes
+            async def _step(i: int) -> None:
+                key = f"{concurrent_prefix}{i % 5}"
+                await cache.cache_set(key, f'["{i}"]', 60)
+                await cache.cache_get(key)
+                if i % 2 == 0:
+                    await cache.cache_delete(key)
+                await cache.refresh_cache_age_gauges()
+
+            await asyncio.gather(*(_step(i) for i in range(15)))
+    finally:
+        await redis.delete(*cleanup_keys)
+        mark_restricted_cache_age_unavailable()
 
 
 @pytest.mark.asyncio

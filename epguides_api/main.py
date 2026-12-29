@@ -38,6 +38,7 @@ from epguides_api.core.middleware import (
 )
 from epguides_api.core.observability import init_observability
 from epguides_api.exceptions import EpguidesAPIException, ErrorCode, ExternalServiceError
+from epguides_api.models.schemas import CacheHealthResponse
 from epguides_api.services.show_service import refresh_search_catalogue
 
 
@@ -538,8 +539,8 @@ def llm_health_check() -> dict[str, str | bool]:
     }
 
 
-@app.get("/health/cache", tags=["Health"], summary="📊 Cache statistics")
-async def cache_health_check() -> dict:
+@app.get("/health/cache", tags=["Health"], summary="📊 Cache statistics", response_model=CacheHealthResponse)
+async def cache_health_check() -> dict[str, Any]:
     """
     **View Redis cache statistics.**
 
@@ -547,13 +548,17 @@ async def cache_health_check() -> dict:
 
     With REDIS_RESTRICTED_DIAGNOSTICS enabled, totals, per-type counts and
     memory values are null because they cannot be measured without broad
-    discovery. Known master cache TTLs remain available. The cache-age metric
-    is omitted and epguides_cache_age_diagnostics_enabled is zero.
+    discovery. Known master cache TTLs remain available. Cache-entry age is
+    measured from per-type age indexes (writes, read hits, TTL extensions) and
+    known master keys without KEYS or SCAN; epguides_cache_age_diagnostics_mode
+    reports mode="restricted_index" and epguides_cache_age_diagnostics_enabled
+    reports 1 when live measurement succeeds and 0 when unavailable.
 
     ### Response
     ```json
     {
       "status": "connected",
+      "diagnostics": "full",
       "total_keys": 42,
       "cached_items": {
         "shows": 15,
@@ -595,5 +600,7 @@ async def prometheus_metrics() -> Response:
     Not part of the public API — hidden from the OpenAPI schema so it
     doesn't clutter the docs. Stable URL convention for Prometheus tooling.
     """
+    if settings.REDIS_RESTRICTED_DIAGNOSTICS:
+        await refresh_cache_age_gauges()
     body, content_type = render_metrics()
     return Response(content=body, media_type=content_type)

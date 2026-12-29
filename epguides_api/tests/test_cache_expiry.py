@@ -30,6 +30,8 @@ NEVER_CREATES_A_KEY = {
     "pipeline",
     "scan_iter",
     "ttl",
+    "zrange",
+    "zrem",
 }
 CONTAINER_WRITES = {"hset", "hincrby", "sadd", "zadd", "lpush", "rpush", "pfadd"}
 SCRIPT_CALLS = {"eval"}
@@ -68,10 +70,17 @@ def _method_calls(node: ast.AST, clients: set[str]) -> list[tuple[str, ast.Call]
 
 
 def _script_writes_expire(script: str) -> bool:
-    writes = re.findall(r"redis\.call\('SET'[^)]*\)", script)
-    return all("'EX'" in write for write in writes) and not re.search(
-        r"redis\.call\('(HSET|SADD|ZADD|LPUSH|RPUSH)'", script
-    )
+    set_writes = re.findall(r"redis\.call\('SET'[^)]*\)", script)
+    if not all("'EX'" in write for write in set_writes):
+        return False
+    container_targets = {
+        match.group(2)
+        for match in re.finditer(r"redis\.call\('(HSET|SADD|ZADD|LPUSH|RPUSH)'\s*,\s*(KEYS\[\d+\])", script)
+    }
+    if not container_targets:
+        return not re.search(r"redis\.call\('(HSET|SADD|ZADD|LPUSH|RPUSH)'", script)
+    expired_targets = {match.group(1) for match in re.finditer(r"redis\.call\('EXPIRE'\s*,\s*(KEYS\[\d+\])", script)}
+    return container_targets.issubset(expired_targets)
 
 
 def _expires(name: str, call: ast.Call, container_expires: bool, constants: dict[str, str]) -> bool:
@@ -128,6 +137,15 @@ def test_the_check_reports_a_write_without_expiry(source):
     script = {"SCRIPT": "redis.call('SET', KEYS[1], ARGV[1])"}
 
     assert writes_without_expiry(source, script)
+
+
+def test_the_check_reports_a_container_script_without_expiry():
+    source = "async def w(redis):\n    await redis.eval(SCRIPT, 1, 'k', 'v')\n"
+    assert writes_without_expiry(source, {"SCRIPT": "redis.call('ZADD', KEYS[1], 1, ARGV[1])"})
+    assert not writes_without_expiry(
+        source,
+        {"SCRIPT": "redis.call('ZADD', KEYS[1], 1, ARGV[1])\nredis.call('EXPIRE', KEYS[1], 60)"},
+    )
 
 
 async def test_the_upstream_success_entry_expires_and_readiness_survives_its_loss(monkeypatch):
