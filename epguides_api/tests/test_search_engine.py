@@ -404,7 +404,7 @@ async def test_sync_opensearch_index_rebuilds_when_missing_or_stale(mock_client_
         assert await search_engine.sync_opensearch_index() is False
         mock_rebuild.assert_not_awaited()
 
-    # Missing alias (404) rebuilds even if Redis is unavailable for locking
+    # Redis unavailable skips rebuild rather than risking concurrent alias swaps
     client.get = AsyncMock(return_value=_mock_response(404, {"error": "missing"}))
     with (
         patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
@@ -413,8 +413,48 @@ async def test_sync_opensearch_index_rebuilds_when_missing_or_stale(mock_client_
         patch.object(search_engine, "get_redis", AsyncMock(side_effect=RedisConnectionError("down"))),
         patch.object(search_engine, "rebuild_shows_index", AsyncMock()) as mock_rebuild,
     ):
+        assert await search_engine.sync_opensearch_index() is False
+        mock_rebuild.assert_not_awaited()
+
+    # Missing alias (404) acquires token lock, rebuilds, and releases lock on both success and failure
+    from epguides_api.core import cache
+
+    mock_redis_ok = AsyncMock()
+    mock_redis_ok.set.return_value = True
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(show_service, "_get_all_shows_raw", AsyncMock(return_value=shows)),
+        patch.object(search_engine, "get_redis", AsyncMock(return_value=mock_redis_ok)),
+        patch.object(cache, "get_redis", AsyncMock(return_value=mock_redis_ok)),
+        patch.object(search_engine, "rebuild_shows_index", AsyncMock()) as mock_rebuild,
+    ):
         assert await search_engine.sync_opensearch_index() is True
         mock_rebuild.assert_awaited_once()
+        mock_redis_ok.eval.assert_awaited_once()
+        assert mock_redis_ok.eval.await_args.args[:3] == (
+            cache._RELEASE_LOCK_SCRIPT,
+            1,
+            search_engine._SYNC_LOCK_KEY,
+        )
+
+    mock_redis_err = AsyncMock()
+    mock_redis_err.set.return_value = True
+    mock_redis_err.eval.side_effect = RedisConnectionError("release failed")
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(show_service, "_get_all_shows_raw", AsyncMock(return_value=shows)),
+        patch.object(search_engine, "get_redis", AsyncMock(return_value=mock_redis_err)),
+        patch.object(cache, "get_redis", AsyncMock(return_value=mock_redis_err)),
+        patch.object(
+            search_engine,
+            "rebuild_shows_index",
+            AsyncMock(side_effect=search_engine.SearchEngineRequestError("POST", "/_bulk", "boom")),
+        ),
+    ):
+        assert await search_engine.sync_opensearch_index() is False
+        mock_redis_err.eval.assert_awaited_once()
 
     # Non-200 mapping error or connection error skips gracefully
     client.get = AsyncMock(return_value=_mock_response(500, text="err"))

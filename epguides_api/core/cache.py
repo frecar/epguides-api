@@ -188,6 +188,13 @@ end
 return 0
 """
 
+_RELEASE_LOCK_SCRIPT = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
 _UPSTREAM_LAST_SUCCESS_KEY = "health:upstream_last_success:{source}"
 _WRITE_LATEST_UPSTREAM_SUCCESS = """
 local previous = tonumber(redis.call('GET', KEYS[1]))
@@ -442,6 +449,15 @@ async def cache_exists(key: str) -> bool:
     except RedisError as e:
         logger.warning("Cache existence check failed for %s, treating it as absent: %s", key, e)
         return False
+
+
+async def release_cache_lock(key: str, token: str) -> None:
+    """Atomically release a Redis NX lock only when its stored value matches ``token``."""
+    try:
+        redis = await get_redis()
+        await redis.eval(_RELEASE_LOCK_SCRIPT, 1, key, token)
+    except RedisError as e:
+        logger.warning("Failed to release cache lock %s: %s", key, e)
 
 
 def _remember_upstream_success(source: str, timestamp: float) -> float:

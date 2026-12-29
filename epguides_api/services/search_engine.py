@@ -30,7 +30,7 @@ import httpx
 from pydantic import ValidationError
 from redis.exceptions import RedisError
 
-from epguides_api.core.cache import get_redis
+from epguides_api.core.cache import get_redis, release_cache_lock
 from epguides_api.core.config import settings
 from epguides_api.core.metrics import record_search_engine_fallback
 from epguides_api.exceptions import EpguidesAPIException
@@ -444,12 +444,15 @@ async def _current_alias_fingerprint(client: httpx.AsyncClient, alias: str) -> s
     return value if isinstance(value, str) else None
 
 
-async def _acquire_sync_lock() -> bool:
+async def _acquire_sync_lock() -> str | None:
+    token = uuid.uuid4().hex
     try:
         redis = await get_redis()
-        return bool(await redis.set(_SYNC_LOCK_KEY, "1", nx=True, ex=_SYNC_LOCK_TTL_SECONDS))
-    except RedisError:
-        return True
+        acquired = bool(await redis.set(_SYNC_LOCK_KEY, token, nx=True, ex=_SYNC_LOCK_TTL_SECONDS))
+        return token if acquired else None
+    except RedisError as exc:
+        logger.warning("OpenSearch sync lock unavailable (%s); skipping rebuild this cycle", exc)
+        return None
 
 
 async def sync_opensearch_index() -> bool:
@@ -475,9 +478,13 @@ async def sync_opensearch_index() -> bool:
             current = await _current_alias_fingerprint(client, config.alias)
         if current == expected_fingerprint:
             return False
-        if not await _acquire_sync_lock():
+        lock_token = await _acquire_sync_lock()
+        if lock_token is None:
             return False
-        await rebuild_shows_index(shows=shows, config=config)
+        try:
+            await rebuild_shows_index(shows=shows, config=config)
+        finally:
+            await release_cache_lock(_SYNC_LOCK_KEY, lock_token)
         return True
     except (httpx.HTTPError, SearchEngineError) as exc:
         logger.warning("OpenSearch index sync skipped due to error: %s", exc)
