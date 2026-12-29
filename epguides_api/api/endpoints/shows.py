@@ -11,6 +11,8 @@ from fastapi import APIRouter, Query
 from epguides_api.core.cache import invalidate_cache
 from epguides_api.exceptions import (
     InvalidParameterError,
+    NaturalLanguageFilterLimitError,
+    NaturalLanguageFilterUnavailableError,
     NoEpisodesError,
     NoReleasedEpisodeError,
     NoUpcomingEpisodeError,
@@ -288,24 +290,29 @@ async def get_show_episodes(
     | `year` | Filter by release year | `?year=2008` |
     | `title_search` | Search in episode titles | `?title_search=pilot` |
 
-    ## Natural Language Query (requires LLM)
+    ## Natural Language Query
 
-    The `nlq` parameter uses AI to intelligently filter episodes based on your query.
-    Check `/health/llm` to verify LLM is configured.
+    Common structured phrases (`pilot`, `series finale`, `season 2 finale`, `season 6 episode 5`,
+    `all of season 3`, `episode 120`, `aired in 2015`, `title contains ...`) are resolved directly
+    against the full episode list without calling an LLM. Free-text semantic queries use the
+    configured LLM gateway (check `/health/llm`) in chunks up to 500 candidates.
 
     **Examples:**
-    - `?nlq=finale episodes` - Find season/series finales
-    - `?nlq=pilot` - Find pilot episodes
-    - `?nlq=episodes with major plot twists` - AI interprets and filters
+    - `?nlq=finale episodes` - Find season finales across any show length
+    - `?nlq=pilot` - Find the pilot episode
+    - `?nlq=episodes with major plot twists` - LLM interprets and filters
 
     ## Combining Filters
 
     Structured filters are applied **before** the NLQ. This lets you narrow down first:
     - `?season=5&nlq=most intense` - Get season 5, then find most intense
 
-    ## Graceful Degradation
+    ## Unavailable Inference & Candidate Limits
 
-    If LLM is not configured or fails, the `nlq` parameter is ignored and all matching episodes are returned.
+    - **503 (`nlq_unavailable`)** when a free-text query needs LLM inference and the LLM is
+      disabled, unconfigured, or fails — never silently returns unfiltered episodes.
+    - **422 (`nlq_candidate_limit_exceeded`)** when a free-text query spans more than 500
+      candidate episodes; narrow with `season`, `year`, or `title_search` first.
 
     ## Cache Refresh
 
@@ -319,7 +326,8 @@ async def get_show_episodes(
         await invalidate_cache("episodes", normalized_key)
         await show_service.invalidate_show_cache(normalized_key)
 
-    episodes = await show_service.get_episodes(epguides_key)
+    all_episodes = await show_service.get_episodes(epguides_key)
+    episodes = all_episodes
 
     if season is not None:
         episodes = [ep for ep in episodes if ep.season == season]
@@ -335,9 +343,17 @@ async def get_show_episodes(
 
     if nlq and episodes:
         episodes_as_dicts = [ep.model_dump() for ep in episodes]
-        llm_result = await llm_service.parse_natural_language_query(nlq, episodes_as_dicts)
-        if llm_result is not None:
-            episodes = [EpisodeSchema(**ep) for ep in llm_result]
+        all_episodes_as_dicts = [ep.model_dump() for ep in all_episodes]
+        nlq_result = await llm_service.filter_episodes_by_natural_language(
+            nlq,
+            episodes_as_dicts,
+            all_episodes=all_episodes_as_dicts,
+        )
+        if nlq_result.status == llm_service.NaturalLanguageFilterStatus.CANDIDATE_LIMIT_EXCEEDED:
+            raise NaturalLanguageFilterLimitError(nlq, len(episodes), llm_service.MAX_LLM_CANDIDATES)
+        if nlq_result.status != llm_service.NaturalLanguageFilterStatus.OK:
+            raise NaturalLanguageFilterUnavailableError(nlq, nlq_result.reason or "inference_failed")
+        episodes = [EpisodeSchema(**ep) for ep in nlq_result.episodes]
 
     if not episodes:
         await show_service.require_show(epguides_key)

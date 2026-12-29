@@ -22,6 +22,8 @@ from epguides_api.exceptions import (
     ErrorCode,
     ExternalServiceError,
     InvalidParameterError,
+    NaturalLanguageFilterLimitError,
+    NaturalLanguageFilterUnavailableError,
     NoEpisodesError,
     NoReleasedEpisodeError,
     NoUpcomingEpisodeError,
@@ -49,6 +51,12 @@ _MCP_HINTS: dict[ErrorCode, str] = {
     ErrorCode.SHOW_FINISHED: "Call get_latest_episode for the final episode.",
     ErrorCode.INVALID_IMDB_ID: f"Pass the ID from the IMDB title URL, for example {IMDB_ID_EXAMPLE!r}.",
     ErrorCode.IMDB_ID_NOT_FOUND: "Call search_shows with the show title instead.",
+    ErrorCode.NLQ_UNAVAILABLE: (
+        "Use structured filters (season, episode, year, title_search) or a structured phrase such as 'season 2 finale'."
+    ),
+    ErrorCode.NLQ_CANDIDATE_LIMIT_EXCEEDED: (
+        "Narrow the episodes with season, year, or title_search before applying a free-text nlq."
+    ),
     ErrorCode.UPSTREAM_UNAVAILABLE: "Retry in a few minutes.",
     ErrorCode.VALIDATION_ERROR: "Call tools/list for the tool's inputSchema.",
 }
@@ -202,9 +210,11 @@ _TOOLS = [
                 "nlq": {
                     "type": "string",
                     "description": (
-                        "Natural-language query (requires LLM). Examples: 'finale episodes', "
-                        "'pilot', 'most intense episodes'. Falls back to all matching episodes "
-                        "if the LLM is unavailable."
+                        "Natural-language query. Common structured phrases ('pilot', 'season 2 finale', "
+                        "'season 6 episode 5', 'title contains ...') resolve directly across all episodes. "
+                        "Free-text semantic queries use the LLM gateway (up to 500 candidates) and return "
+                        "an explicit error (nlq_unavailable / nlq_candidate_limit_exceeded) if inference "
+                        "cannot run rather than returning unfiltered episodes."
                     ),
                 },
             },
@@ -476,14 +486,16 @@ class MCPServer:
         """Get episodes for a show, optionally filtered by season/episode/year/title/nlq.
 
         Mirrors REST GET /shows/{key}/episodes — same filter precedence:
-        structured filters first, NL query last, no LLM = nlq ignored.
+        structured filters first, NL query last, explicit error when free-text
+        inference is unavailable or exceeds the candidate limit.
         """
         parsed = _parse_arguments("get_episodes", _EpisodeFilterArguments, args)
         if parsed.episode is not None and parsed.season is None:
             raise InvalidParameterError(
                 "episode", parsed.episode, "the episode filter requires season, as in {'season': 1, 'episode': 5}"
             )
-        episodes = await self._episodes_or_raise(parsed.epguides_key)
+        all_episodes = await self._episodes_or_raise(parsed.epguides_key)
+        episodes = all_episodes
 
         if parsed.season is not None:
             episodes = [ep for ep in episodes if ep.season == parsed.season]
@@ -499,9 +511,17 @@ class MCPServer:
 
         if parsed.nlq and episodes:
             episodes_as_dicts = [ep.model_dump() for ep in episodes]
-            llm_result = await llm_service.parse_natural_language_query(parsed.nlq, episodes_as_dicts)
-            if llm_result is not None:
-                episodes = [EpisodeSchema(**ep) for ep in llm_result]
+            all_episodes_as_dicts = [ep.model_dump() for ep in all_episodes]
+            nlq_result = await llm_service.filter_episodes_by_natural_language(
+                parsed.nlq,
+                episodes_as_dicts,
+                all_episodes=all_episodes_as_dicts,
+            )
+            if nlq_result.status == llm_service.NaturalLanguageFilterStatus.CANDIDATE_LIMIT_EXCEEDED:
+                raise NaturalLanguageFilterLimitError(parsed.nlq, len(episodes), llm_service.MAX_LLM_CANDIDATES)
+            if nlq_result.status != llm_service.NaturalLanguageFilterStatus.OK:
+                raise NaturalLanguageFilterUnavailableError(parsed.nlq, nlq_result.reason or "inference_failed")
+            episodes = [EpisodeSchema(**ep) for ep in nlq_result.episodes]
 
         result = [_episode_result(parsed.epguides_key, ep) for ep in episodes]
         return self._success(self._text_content(json.dumps(result, indent=2, default=str)))

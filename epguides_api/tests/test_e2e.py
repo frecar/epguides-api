@@ -13,6 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from epguides_api.core.config import settings
 from epguides_api.main import app
 from epguides_api.models.schemas import EpisodeSchema, create_show_schema
+from epguides_api.services import llm_service
 
 
 @pytest.fixture
@@ -394,11 +395,11 @@ async def test_llm_health_endpoint(async_client: AsyncClient):
 @pytest.mark.asyncio
 @patch("epguides_api.services.show_service.get_show")
 @patch("epguides_api.services.show_service.get_episodes")
-@patch("epguides_api.services.llm_service.parse_natural_language_query")
+@patch("epguides_api.services.llm_service.filter_episodes_by_natural_language")
 async def test_nlq_parameter_calls_llm_service(
-    mock_llm_parse, mock_get_episodes, mock_get_show, async_client: AsyncClient
+    mock_nlq_filter, mock_get_episodes, mock_get_show, async_client: AsyncClient
 ):
-    """Test that nlq parameter triggers LLM service call."""
+    """Test that nlq parameter delegates to filter_episodes_by_natural_language."""
     mock_show = create_show_schema(epguides_key="test", title="Test Show")
     mock_get_show.return_value = mock_show
 
@@ -433,23 +434,27 @@ async def test_nlq_parameter_calls_llm_service(
     ]
     mock_get_episodes.return_value = all_episodes
 
-    mock_llm_parse.return_value = [
-        {
-            "season": 1,
-            "number": 3,
-            "title": "Finale",
-            "release_date": "2008-02-03",
-            "is_released": True,
-            "run_time_min": None,
-            "episode_number": 3,
-        }
-    ]
+    mock_nlq_filter.return_value = llm_service.NaturalLanguageFilterResult(
+        episodes=[
+            {
+                "season": 1,
+                "number": 3,
+                "title": "Finale",
+                "release_date": "2008-02-03",
+                "is_released": True,
+                "run_time_min": None,
+                "episode_number": 3,
+            }
+        ],
+        status=llm_service.NaturalLanguageFilterStatus.OK,
+        source="structured",
+    )
 
     response = await async_client.get("/shows/test/episodes?nlq=finale+episode")
     assert response.status_code == 200
 
-    mock_llm_parse.assert_called_once()
-    call_args = mock_llm_parse.call_args
+    mock_nlq_filter.assert_called_once()
+    call_args = mock_nlq_filter.call_args
     assert call_args[0][0] == "finale episode"
     assert len(call_args[0][1]) == 3
 
@@ -461,11 +466,11 @@ async def test_nlq_parameter_calls_llm_service(
 @pytest.mark.asyncio
 @patch("epguides_api.services.show_service.get_show")
 @patch("epguides_api.services.show_service.get_episodes")
-@patch("epguides_api.services.llm_service.parse_natural_language_query")
-async def test_nlq_graceful_fallback_when_llm_fails(
-    mock_llm_parse, mock_get_episodes, mock_get_show, async_client: AsyncClient
+@patch("epguides_api.services.llm_service.filter_episodes_by_natural_language")
+async def test_nlq_unavailable_returns_503_distinct_from_matches(
+    mock_nlq_filter, mock_get_episodes, mock_get_show, async_client: AsyncClient
 ):
-    """Test that nlq returns all episodes when LLM fails."""
+    """When inference is unavailable, REST returns 503 nlq_unavailable instead of unfiltered episodes."""
     mock_show = create_show_schema(epguides_key="test", title="Test Show")
     mock_get_show.return_value = mock_show
 
@@ -490,22 +495,26 @@ async def test_nlq_graceful_fallback_when_llm_fails(
         ),
     ]
     mock_get_episodes.return_value = all_episodes
+    mock_nlq_filter.return_value = llm_service.NaturalLanguageFilterResult(
+        episodes=[],
+        status=llm_service.NaturalLanguageFilterStatus.UNAVAILABLE,
+        source="llm",
+        reason="LLM inference is disabled",
+    )
 
-    mock_llm_parse.return_value = None
-
-    response = await async_client.get("/shows/test/episodes?nlq=some+query")
-    assert response.status_code == 200
-
-    data = response.json()
-    assert len(data) == 2
+    response = await async_client.get("/shows/test/episodes?nlq=episodes+with+plot+twists")
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "nlq_unavailable"
+    assert body["context"]["nlq"] == "episodes with plot twists"
 
 
 @pytest.mark.asyncio
 @patch("epguides_api.services.show_service.get_show")
 @patch("epguides_api.services.show_service.get_episodes")
-@patch("epguides_api.services.llm_service.parse_natural_language_query")
+@patch("epguides_api.services.llm_service.filter_episodes_by_natural_language")
 async def test_nlq_combined_with_structured_filters(
-    mock_llm_parse, mock_get_episodes, mock_get_show, async_client: AsyncClient
+    mock_nlq_filter, mock_get_episodes, mock_get_show, async_client: AsyncClient
 ):
     """Test that structured filters are applied before nlq."""
     mock_show = create_show_schema(epguides_key="test", title="Test Show")
@@ -542,22 +551,26 @@ async def test_nlq_combined_with_structured_filters(
     ]
     mock_get_episodes.return_value = all_episodes
 
-    mock_llm_parse.return_value = [
-        {
-            "season": 2,
-            "number": 2,
-            "title": "S2 Finale",
-            "release_date": "2009-01-27",
-            "is_released": True,
-            "run_time_min": None,
-            "episode_number": 3,
-        }
-    ]
+    mock_nlq_filter.return_value = llm_service.NaturalLanguageFilterResult(
+        episodes=[
+            {
+                "season": 2,
+                "number": 2,
+                "title": "S2 Finale",
+                "release_date": "2009-01-27",
+                "is_released": True,
+                "run_time_min": None,
+                "episode_number": 3,
+            }
+        ],
+        status=llm_service.NaturalLanguageFilterStatus.OK,
+        source="structured",
+    )
 
     response = await async_client.get("/shows/test/episodes?season=2&nlq=finale")
     assert response.status_code == 200
 
-    call_args = mock_llm_parse.call_args
+    call_args = mock_nlq_filter.call_args
     episodes_passed_to_llm = call_args[0][1]
     assert len(episodes_passed_to_llm) == 2
     assert all(ep["season"] == 2 for ep in episodes_passed_to_llm)
@@ -565,6 +578,52 @@ async def test_nlq_combined_with_structured_filters(
     data = response.json()
     assert len(data) == 1
     assert data[0]["title"] == "S2 Finale"
+
+
+@pytest.mark.asyncio
+@patch("epguides_api.services.show_service.get_show")
+@patch("epguides_api.services.show_service.get_episodes")
+async def test_nlq_long_running_show_late_episode_and_limit_over_rest(
+    mock_get_episodes, mock_get_show, async_client: AsyncClient
+):
+    """A >100-episode show resolves late episodes via REST and returns 422 when free-text exceeds limit."""
+    mock_get_show.return_value = create_show_schema(epguides_key="longshow", title="Long Show")
+    long_episodes = [
+        EpisodeSchema(
+            season=(i // 20) + 1,
+            number=(i % 20) + 1,
+            title="Lighthouse Storm" if i == 134 else f"Episode {i + 1}",
+            release_date=date(2010 + (i // 20), 1, (i % 28) + 1),
+            is_released=True,
+            episode_number=i + 1,
+        )
+        for i in range(140)
+    ]
+    mock_get_episodes.return_value = long_episodes
+
+    resp = await async_client.get("/shows/longshow/episodes?nlq=season+7+episode+15")
+    assert resp.status_code == 200
+    assert [ep["title"] for ep in resp.json()] == ["Lighthouse Storm"]
+
+    pilot_in_s2 = await async_client.get("/shows/longshow/episodes?season=2&nlq=pilot")
+    assert pilot_in_s2.status_code == 200
+    assert pilot_in_s2.json() == []
+
+    huge_episodes = [
+        EpisodeSchema(
+            season=(i // 20) + 1,
+            number=(i % 20) + 1,
+            title=f"Episode {i + 1}",
+            release_date=date(2000 + (i // 30), 1, (i % 28) + 1),
+            is_released=True,
+            episode_number=i + 1,
+        )
+        for i in range(llm_service.MAX_LLM_CANDIDATES + 5)
+    ]
+    mock_get_episodes.return_value = huge_episodes
+    limit_resp = await async_client.get("/shows/longshow/episodes?nlq=most+dramatic+episodes")
+    assert limit_resp.status_code == 422
+    assert limit_resp.json()["code"] == "nlq_candidate_limit_exceeded"
 
 
 @pytest.mark.asyncio

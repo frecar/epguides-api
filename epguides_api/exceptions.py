@@ -29,6 +29,8 @@ class ErrorCode(StrEnum):
     SHOW_FINISHED = "show_finished"
     INVALID_IMDB_ID = "invalid_imdb_id"
     IMDB_ID_NOT_FOUND = "imdb_id_not_found"
+    NLQ_UNAVAILABLE = "nlq_unavailable"
+    NLQ_CANDIDATE_LIMIT_EXCEEDED = "nlq_candidate_limit_exceeded"
     UPSTREAM_UNAVAILABLE = "upstream_unavailable"
     VALIDATION_ERROR = "validation_error"
     ROUTE_NOT_FOUND = "route_not_found"
@@ -217,3 +219,41 @@ class InvalidParameterError(EpguidesAPIException):
             {"loc": ["query", self.parameter], "msg": self.expected, "type": "value_error", "input": self.value}
         ]
         return payload
+
+
+class NaturalLanguageFilterUnavailableError(ExternalServiceError):
+    """A free-text natural-language query could not be evaluated because LLM inference is unavailable."""
+
+    code = ErrorCode.NLQ_UNAVAILABLE
+    status_code = HTTPStatus.SERVICE_UNAVAILABLE
+
+    def __init__(self, query: str, reason: str) -> None:
+        super().__init__(
+            f"Natural-language filter {query!r} could not be applied because LLM inference is unavailable ({reason}).",
+            hint=(
+                "Use structured filters (season, episode, year, title_search) or a structured phrase "
+                "(for example 'season 2 finale'), or check GET /health/llm."
+            ),
+            nlq=query,
+            reason=reason,
+        )
+
+
+class NaturalLanguageFilterLimitError(EpguidesAPIException):
+    """A free-text natural-language query exceeded the maximum candidate episode count."""
+
+    code = ErrorCode.NLQ_CANDIDATE_LIMIT_EXCEEDED
+    status_code = HTTPStatus.UNPROCESSABLE_CONTENT
+
+    def __init__(self, query: str, episode_count: int, max_candidates: int) -> None:
+        super().__init__(
+            f"Natural-language filter {query!r} cannot evaluate {episode_count} episodes "
+            f"(maximum {max_candidates} candidates for free-text inference).",
+            hint=(
+                "Narrow candidates first with structured filters (season, year, or title_search) "
+                "or use a structured phrase such as 'season 7 finale'."
+            ),
+            nlq=query,
+            episode_count=episode_count,
+            max_candidates=max_candidates,
+        )

@@ -216,6 +216,8 @@ def test_error_codes_are_stable_wire_values():
         "show_finished",
         "invalid_imdb_id",
         "imdb_id_not_found",
+        "nlq_unavailable",
+        "nlq_candidate_limit_exceeded",
         "upstream_unavailable",
         "validation_error",
         "route_not_found",
