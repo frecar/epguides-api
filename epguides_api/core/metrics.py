@@ -122,7 +122,8 @@ CACHE_OLDEST_ENTRY_AGE = Gauge(
 
 _CACHE_OLDEST_AGE_HELP = (
     b"# HELP epguides_cache_oldest_entry_age_seconds "
-    b"Age in seconds of the oldest live cache entry, per resource type\n"
+    b"Age in seconds of the oldest live tracked cache entry (writes, read hits, TTL extensions, and known master keys), "
+    b"per resource type\n"
     b"# TYPE epguides_cache_oldest_entry_age_seconds gauge\n"
 )
 
@@ -293,13 +294,18 @@ def render_metrics() -> tuple[bytes, str]:
             for cache_type, age_seconds in sorted(ages.items()):
                 body += f'epguides_cache_oldest_entry_age_seconds{{type="{cache_type}"}} {age_seconds}\n'.encode()
         available = b"1" if is_available else b"0"
+        mode = b"restricted_index"
     else:
         available = b"1"
+        mode = b"scan"
 
     body += (
         b"# HELP epguides_cache_age_diagnostics_enabled Whether cache-age diagnostics are available.\n"
         b"# TYPE epguides_cache_age_diagnostics_enabled gauge\n"
         b"epguides_cache_age_diagnostics_enabled " + available + b"\n"
+        b"# HELP epguides_cache_age_diagnostics_mode Active cache-age measurement mode.\n"
+        b"# TYPE epguides_cache_age_diagnostics_mode gauge\n"
+        b'epguides_cache_age_diagnostics_mode{mode="' + mode + b'"} 1\n'
     )
     return body, CONTENT_TYPE_LATEST
 

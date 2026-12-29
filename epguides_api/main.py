@@ -549,9 +549,10 @@ async def cache_health_check() -> dict[str, Any]:
     With REDIS_RESTRICTED_DIAGNOSTICS enabled, totals, per-type counts and
     memory values are null because they cannot be measured without broad
     discovery. Known master cache TTLs remain available. Cache-entry age is
-    measured from per-type age indexes and known master keys without KEYS or
-    SCAN, and epguides_cache_age_diagnostics_enabled reports 1 when live
-    measurement succeeds and 0 when unavailable.
+    measured from per-type age indexes (writes, read hits, TTL extensions) and
+    known master keys without KEYS or SCAN; epguides_cache_age_diagnostics_mode
+    reports mode="restricted_index" and epguides_cache_age_diagnostics_enabled
+    reports 1 when live measurement succeeds and 0 when unavailable.
 
     ### Response
     ```json

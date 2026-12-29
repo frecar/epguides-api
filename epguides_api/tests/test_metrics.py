@@ -391,11 +391,16 @@ def test_restricted_diagnostics_render_live_snapshot_over_stale_multiprocess(tmp
         assert b"99999" not in body
         assert body.count(b"# TYPE epguides_cache_oldest_entry_age_seconds gauge") == 1
         assert b"epguides_cache_age_diagnostics_enabled 1" in body
+        assert b'epguides_cache_age_diagnostics_mode{mode="restricted_index"} 1' in body
 
         set_restricted_cache_age_snapshot({})
         with patch.object(settings, "REDIS_RESTRICTED_DIAGNOSTICS", True):
             empty_body, _ = render_metrics()
         assert b"epguides_cache_oldest_entry_age_seconds{" not in empty_body
         assert b"epguides_cache_age_diagnostics_enabled 1" in empty_body
+        assert b'epguides_cache_age_diagnostics_mode{mode="restricted_index"} 1' in empty_body
     finally:
         mark_restricted_cache_age_unavailable()
+
+    default_body, _ = render_metrics()
+    assert b'epguides_cache_age_diagnostics_mode{mode="scan"} 1' in default_body
