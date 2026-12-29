@@ -106,6 +106,12 @@ BY_IMDB_BRIDGE_MISS = Counter(
     "structural, not per-source.",
 )
 
+SEARCH_ENGINE_FALLBACKS = Counter(
+    "epguides_search_engine_fallbacks_total",
+    "Title searches served by in-memory fallback because OpenSearch was cooling down, unreachable, or refused",
+    labelnames=["reason"],
+)
+
 UPSTREAM_RESPONSE_AGE = Histogram(
     "epguides_upstream_response_age_seconds",
     "Round-trip time for successful upstream HTTP requests (fetch start → response received)",
@@ -254,6 +260,11 @@ def observe_upstream_response_age(source: str, duration_seconds: float) -> None:
 def record_by_imdb_bridge_miss() -> None:
     """Increment the by-imdb bridge-miss counter (both lookup stages exhausted)."""
     BY_IMDB_BRIDGE_MISS.inc()
+
+
+def record_search_engine_fallback(reason: str) -> None:
+    """Increment the OpenSearch fallback counter with the failure reason."""
+    SEARCH_ENGINE_FALLBACKS.labels(reason=reason).inc()
 
 
 def _strip_cache_age_family(body: bytes) -> bytes:

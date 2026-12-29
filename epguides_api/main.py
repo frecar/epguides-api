@@ -39,6 +39,7 @@ from epguides_api.core.middleware import (
 from epguides_api.core.observability import init_observability
 from epguides_api.exceptions import EpguidesAPIException, ErrorCode, ExternalServiceError
 from epguides_api.models.schemas import CacheHealthResponse
+from epguides_api.services.search_engine import sync_opensearch_index
 from epguides_api.services.show_service import refresh_search_catalogue
 
 
@@ -77,11 +78,12 @@ async def _run_cache_refresh(name: str, refresh: Callable[[], Awaitable[object]]
 
 
 async def _refresh_worker_caches() -> None:
-    """Refresh the search catalogue and cache-age gauge every five minutes."""
+    """Refresh the search catalogue, cache-age gauges, and OpenSearch alias every five minutes."""
     while True:
         await asyncio.gather(
             _run_cache_refresh("search catalogue", refresh_search_catalogue),
             _run_cache_refresh("cache-age gauges", refresh_cache_age_gauges),
+            _run_cache_refresh("opensearch index", sync_opensearch_index),
         )
         await asyncio.sleep(300)
 

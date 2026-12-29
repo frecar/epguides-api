@@ -38,6 +38,7 @@ dev = [
 
 [project.scripts]
 evalkit = "evalkit.cli:cli"
+epguides-reindex = "epguides_api.services.search_engine:cli"
 
 [build-system]
 requires = ["hatchling"]
