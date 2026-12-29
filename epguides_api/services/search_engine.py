@@ -309,11 +309,11 @@ async def search_shows_opensearch(query: str, limit: int = DEFAULT_SEARCH_LIMIT)
 
 
 async def _find_existing_alias_indices(client: httpx.AsyncClient, alias: str) -> list[str]:
-    response = await client.get(f"/_alias/{alias}")
+    response = await client.get(f"/{alias}/_alias")
     if response.status_code == 404:
         return []
     if response.status_code != 200:
-        raise SearchEngineRequestError("GET", f"/_alias/{alias}", f"HTTP {response.status_code}: {response.text[:200]}")
+        raise SearchEngineRequestError("GET", f"/{alias}/_alias", f"HTTP {response.status_code}: {response.text[:200]}")
     data = response.json()
     return sorted(data.keys()) if isinstance(data, dict) else []
 

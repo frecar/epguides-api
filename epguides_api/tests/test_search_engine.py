@@ -256,6 +256,7 @@ async def test_rebuild_shows_index_swaps_alias_and_removes_old_indices(mock_clie
     assert result.index_name.startswith("epguides-prod-shows-")
     assert result.indexed_count == 2
     assert result.removed_indices == ("epguides-prod-shows-old1",)
+    assert client.get.await_args_list[1].args == ("/epguides-prod-shows/_alias",)
     alias_payload = client.post.await_args_list[2].kwargs["json"]
     assert alias_payload["actions"] == [
         {"remove": {"index": "epguides-prod-shows-old1", "alias": "epguides-prod-shows"}},
