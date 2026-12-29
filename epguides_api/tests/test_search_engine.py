@@ -141,6 +141,26 @@ async def test_search_shows_opensearch_falls_back_and_cools_down_on_errors(mock_
     assert client.post.await_count == 1
     assert [c.args[0] for c in mock_fallback.call_args_list] == ["unreachable", "cooldown"]
 
+    # 404 (index not built) logs and falls back WITHOUT activating cooldown
+    search_engine.reset_search_engine_cooldown()
+    client.post = AsyncMock(
+        side_effect=[
+            _mock_response(404, text="index_not_found_exception"),
+            _mock_response(
+                200,
+                {"hits": {"hits": [{"_source": {"epguides_key": "BreakingBad", "title": "Breaking Bad"}}]}},
+            ),
+        ]
+    )
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+    ):
+        assert await search_engine.search_shows_opensearch("breaking") is None
+        recovered = await search_engine.search_shows_opensearch("breaking")
+    assert recovered is not None and [s.epguides_key for s in recovered] == ["BreakingBad"]
+    assert mock_fallback.call_args_list[-1].args[0] == "index_not_built"
+
     # Non-200 HTTP response triggers fallback
     search_engine.reset_search_engine_cooldown()
     client.post = AsyncMock(return_value=_mock_response(503, text="unavailable"))
@@ -294,11 +314,13 @@ async def test_rebuild_shows_index_aborts_before_alias_swap_on_errors(mock_clien
     with pytest.raises(search_engine.SearchEngineRequestError, match="_count"):
         await search_engine.rebuild_shows_index(shows=shows, config=cfg)
 
-    # Count mismatch -> SearchIndexBuildIncompleteError, alias NEVER swapped
+    # Count mismatch -> SearchIndexBuildIncompleteError, alias NEVER swapped, partial index deleted
     client.post = AsyncMock(side_effect=[_mock_response(200, {"errors": False}), _mock_response(200, {})])
     client.get = AsyncMock(return_value=_mock_response(200, {"count": 0}))
+    client.delete = AsyncMock(return_value=_mock_response(200, {"acknowledged": True}))
     with pytest.raises(search_engine.SearchIndexBuildIncompleteError, match="alias was not swapped"):
         await search_engine.rebuild_shows_index(shows=shows, config=cfg)
+    client.delete.assert_awaited_once()
 
     # Alias lookup failure
     client.post = AsyncMock(side_effect=[_mock_response(200, {"errors": False}), _mock_response(200, {})])
@@ -317,6 +339,32 @@ async def test_rebuild_shows_index_aborts_before_alias_swap_on_errors(mock_clien
     client.get = AsyncMock(side_effect=[_mock_response(200, {"count": 1}), _mock_response(404, {})])
     with pytest.raises(search_engine.SearchEngineRequestError, match="_aliases"):
         await search_engine.rebuild_shows_index(shows=shows, config=cfg)
+
+
+@pytest.mark.asyncio
+@patch("epguides_api.services.search_engine.httpx.AsyncClient")
+async def test_sync_opensearch_index_if_missing_bootstraps_only_when_absent(mock_client_cls):
+    with patch.object(search_engine.settings, "OPENSEARCH_URL", None):
+        assert await search_engine.sync_opensearch_index_if_missing() is False
+
+    client = _mock_async_client(mock_client_cls)
+    client.get = AsyncMock(return_value=_mock_response(200, {"epguides-prod-shows-1": {}}))
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(search_engine, "rebuild_shows_index", AsyncMock()) as mock_rebuild,
+    ):
+        assert await search_engine.sync_opensearch_index_if_missing() is False
+        mock_rebuild.assert_not_awaited()
+
+    client.get = AsyncMock(return_value=_mock_response(404, {"error": "missing"}))
+    with (
+        patch.object(search_engine.settings, "OPENSEARCH_URL", "https://search.example.com:9200"),
+        patch.object(search_engine.settings, "OPENSEARCH_TENANT", "epguides-prod"),
+        patch.object(search_engine, "rebuild_shows_index", AsyncMock()) as mock_rebuild,
+    ):
+        assert await search_engine.sync_opensearch_index_if_missing() is True
+        mock_rebuild.assert_awaited_once()
 
 
 def test_record_search_engine_fallback_increments_metric():

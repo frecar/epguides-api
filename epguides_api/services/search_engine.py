@@ -18,6 +18,7 @@ import ssl
 import sys
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -258,6 +259,11 @@ async def search_shows_opensearch(query: str, limit: int = DEFAULT_SEARCH_LIMIT)
         logger.warning("OpenSearch query failed (%s); falling back to in-memory title search", exc)
         return None
 
+    if response.status_code == 404:
+        record_search_engine_fallback("index_not_built")
+        logger.warning("OpenSearch alias %s not built yet; falling back to in-memory title search", config.alias)
+        return None
+
     if response.status_code != 200:
         _cooldown_until = time.monotonic() + config.cooldown_seconds
         record_search_engine_fallback(f"http_{response.status_code}")
@@ -321,46 +327,53 @@ async def rebuild_shows_index(
                 "PUT", f"/{new_index}", f"HTTP {create_resp.status_code}: {create_resp.text[:200]}"
             )
 
-        for offset in range(0, len(unique_shows), BULK_BATCH_SIZE):
-            batch = unique_shows[offset : offset + BULK_BATCH_SIZE]
-            lines: list[str] = []
-            for doc in batch:
-                lines.append(json.dumps({"index": {"_index": new_index, "_id": doc["epguides_key"]}}))
-                lines.append(json.dumps(doc))
-            bulk_resp = await client.post(
-                "/_bulk",
-                content="\n".join(lines) + "\n",
-                headers={"Content-Type": "application/x-ndjson"},
-            )
-            if bulk_resp.status_code != 200 or bulk_resp.json().get("errors"):
+        try:
+            for offset in range(0, len(unique_shows), BULK_BATCH_SIZE):
+                batch = unique_shows[offset : offset + BULK_BATCH_SIZE]
+                lines: list[str] = []
+                for doc in batch:
+                    lines.append(json.dumps({"index": {"_index": new_index, "_id": doc["epguides_key"]}}))
+                    lines.append(json.dumps(doc))
+                bulk_resp = await client.post(
+                    "/_bulk",
+                    content="\n".join(lines) + "\n",
+                    headers={"Content-Type": "application/x-ndjson"},
+                )
+                if bulk_resp.status_code != 200 or bulk_resp.json().get("errors"):
+                    raise SearchEngineRequestError(
+                        "POST", "/_bulk", f"HTTP {bulk_resp.status_code}: {bulk_resp.text[:200]}"
+                    )
+
+            refresh_resp = await client.post(f"/{new_index}/_refresh")
+            if refresh_resp.status_code != 200:
                 raise SearchEngineRequestError(
-                    "POST", "/_bulk", f"HTTP {bulk_resp.status_code}: {bulk_resp.text[:200]}"
+                    "POST", f"/{new_index}/_refresh", f"HTTP {refresh_resp.status_code}: {refresh_resp.text[:200]}"
                 )
 
-        refresh_resp = await client.post(f"/{new_index}/_refresh")
-        if refresh_resp.status_code != 200:
-            raise SearchEngineRequestError(
-                "POST", f"/{new_index}/_refresh", f"HTTP {refresh_resp.status_code}: {refresh_resp.text[:200]}"
-            )
+            count_resp = await client.get(f"/{new_index}/_count")
+            if count_resp.status_code != 200:
+                raise SearchEngineRequestError(
+                    "GET", f"/{new_index}/_count", f"HTTP {count_resp.status_code}: {count_resp.text[:200]}"
+                )
+            indexed_count = int(count_resp.json().get("count", 0))
+            if indexed_count != len(unique_shows):
+                raise SearchIndexBuildIncompleteError(new_index, indexed_count, len(unique_shows))
 
-        count_resp = await client.get(f"/{new_index}/_count")
-        if count_resp.status_code != 200:
-            raise SearchEngineRequestError(
-                "GET", f"/{new_index}/_count", f"HTTP {count_resp.status_code}: {count_resp.text[:200]}"
-            )
-        indexed_count = int(count_resp.json().get("count", 0))
-        if indexed_count != len(unique_shows):
-            raise SearchIndexBuildIncompleteError(new_index, indexed_count, len(unique_shows))
+            old_indices = [
+                idx for idx in await _find_existing_alias_indices(client, resolved.alias) if idx != new_index
+            ]
+            actions: list[dict[str, Any]] = [{"remove": {"index": old, "alias": resolved.alias}} for old in old_indices]
+            actions.append({"add": {"index": new_index, "alias": resolved.alias}})
 
-        old_indices = [idx for idx in await _find_existing_alias_indices(client, resolved.alias) if idx != new_index]
-        actions: list[dict[str, Any]] = [{"remove": {"index": old, "alias": resolved.alias}} for old in old_indices]
-        actions.append({"add": {"index": new_index, "alias": resolved.alias}})
-
-        alias_resp = await client.post("/_aliases", json={"actions": actions})
-        if alias_resp.status_code != 200:
-            raise SearchEngineRequestError(
-                "POST", "/_aliases", f"HTTP {alias_resp.status_code}: {alias_resp.text[:200]}"
-            )
+            alias_resp = await client.post("/_aliases", json={"actions": actions})
+            if alias_resp.status_code != 200:
+                raise SearchEngineRequestError(
+                    "POST", "/_aliases", f"HTTP {alias_resp.status_code}: {alias_resp.text[:200]}"
+                )
+        except Exception:
+            with suppress(httpx.HTTPError):
+                await client.delete(f"/{new_index}")
+            raise
 
         removed: list[str] = []
         for old in old_indices:
@@ -386,6 +399,26 @@ async def rebuild_shows_index(
         removed_indices=tuple(removed),
         elapsed_ms=elapsed_ms,
     )
+
+
+async def sync_opensearch_index_if_missing() -> bool:
+    """Bootstrap the OpenSearch alias when configured and absent; no-op when unconfigured or already present."""
+    config = get_opensearch_config()
+    if config is None:
+        return False
+
+    async with httpx.AsyncClient(
+        base_url=config.url,
+        auth=_auth(config),
+        verify=_ssl_verify(config.ca_file),
+        timeout=config.timeout_seconds,
+    ) as client:
+        existing = await _find_existing_alias_indices(client, config.alias)
+    if existing:
+        return False
+
+    await rebuild_shows_index(config=config)
+    return True
 
 
 def _build_parser() -> argparse.ArgumentParser:
