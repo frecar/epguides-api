@@ -464,6 +464,30 @@ async def get_cache_stats() -> dict[str, Any]:
     try:
         redis = await get_redis()
 
+        if settings.REDIS_RESTRICTED_DIAGNOSTICS:
+            await redis.ping()
+            ttls = {}
+            masters = {}
+            for name, key in (("show_list", "shows:all:raw"), ("show_index", "show_index")):
+                remaining = await redis.ttl(key)
+                masters[name] = remaining != -2
+                if remaining != -2:
+                    ttls["shows_list" if name == "show_list" else name] = remaining if remaining >= 0 else "no expiry"
+            return {
+                "status": "connected",
+                "diagnostics": "restricted",
+                "total_keys": None,
+                "cached_items": dict.fromkeys(("shows", "episodes", "seasons", "searches")),
+                "master_caches": masters,
+                "ttl_seconds": ttls,
+                "ttl_config": {
+                    "ongoing_shows": f"{TTL_7_DAYS} (7 days)",
+                    "finished_shows": f"{TTL_1_YEAR} (1 year)",
+                    "show_list": f"{TTL_30_DAYS} (30 days)",
+                },
+                "memory": {"used": None, "peak": None},
+            }
+
         key_strings = cast("list[str]", await redis.keys("*"))
 
         shows_cached = sum(1 for k in key_strings if k.startswith("show:") and not k.endswith(":raw"))
@@ -547,6 +571,9 @@ async def refresh_cache_age_gauges() -> None:
     The gauge is set to the age of the oldest (smallest remaining TTL)
     entry per resource type.
     """
+    if settings.REDIS_RESTRICTED_DIAGNOSTICS:
+        return
+
     try:
         redis = await get_redis()
         locked = await redis.set(_CACHE_AGE_LOCK_KEY, "1", nx=True, ex=_CACHE_AGE_LOCK_TTL)

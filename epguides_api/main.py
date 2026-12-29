@@ -545,6 +545,11 @@ async def cache_health_check() -> dict:
 
     Monitor cache health, see what's cached, and check memory usage.
 
+    With REDIS_RESTRICTED_DIAGNOSTICS enabled, totals, per-type counts and
+    memory values are null because they cannot be measured without broad
+    discovery. Known master cache TTLs remain available. The cache-age metric
+    is omitted and epguides_cache_age_diagnostics_enabled is zero.
+
     ### Response
     ```json
     {
