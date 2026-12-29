@@ -335,8 +335,9 @@ class TestCacheOldestEntryAge:
 
 def test_restricted_diagnostics_hide_stale_age_samples():
     from epguides_api.core.config import settings
-    from epguides_api.core.metrics import render_metrics
+    from epguides_api.core.metrics import mark_restricted_cache_age_unavailable, render_metrics
 
+    mark_restricted_cache_age_unavailable()
     update_cache_age_gauge({"show": 7200.0})
     with patch.object(settings, "REDIS_RESTRICTED_DIAGNOSTICS", True):
         body, _ = render_metrics()
@@ -346,8 +347,9 @@ def test_restricted_diagnostics_hide_stale_age_samples():
 
 def test_restricted_diagnostics_filter_multiprocess_samples(tmp_path):
     from epguides_api.core.config import settings
-    from epguides_api.core.metrics import render_metrics
+    from epguides_api.core.metrics import mark_restricted_cache_age_unavailable, render_metrics
 
+    mark_restricted_cache_age_unavailable()
     stale = b'epguides_cache_oldest_entry_age_seconds{type="show"} 600\nother_metric 1\n'
     with (
         patch.object(settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
@@ -359,3 +361,41 @@ def test_restricted_diagnostics_filter_multiprocess_samples(tmp_path):
     assert b"epguides_cache_oldest_entry_age_seconds{" not in body
     assert b"other_metric 1" in body
     assert b"epguides_cache_age_diagnostics_enabled 0" in body
+
+
+def test_restricted_diagnostics_render_live_snapshot_over_stale_multiprocess(tmp_path):
+    from epguides_api.core.config import settings
+    from epguides_api.core.metrics import (
+        mark_restricted_cache_age_unavailable,
+        render_metrics,
+        set_restricted_cache_age_snapshot,
+    )
+
+    stale = (
+        b"# HELP epguides_cache_oldest_entry_age_seconds old\n"
+        b"# TYPE epguides_cache_oldest_entry_age_seconds gauge\n"
+        b'epguides_cache_oldest_entry_age_seconds{type="show"} 99999\n'
+        b"other_metric 1\n"
+    )
+    set_restricted_cache_age_snapshot({"show": 45.0, "shows": 1200.0})
+    try:
+        with (
+            patch.object(settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+            patch.dict(os.environ, {"PROMETHEUS_MULTIPROC_DIR": str(tmp_path)}),
+            patch("epguides_api.core.metrics.multiprocess.MultiProcessCollector"),
+            patch("epguides_api.core.metrics.generate_latest", return_value=stale),
+        ):
+            body, _ = render_metrics()
+        assert b'epguides_cache_oldest_entry_age_seconds{type="show"} 45.0' in body
+        assert b'epguides_cache_oldest_entry_age_seconds{type="shows"} 1200.0' in body
+        assert b"99999" not in body
+        assert body.count(b"# TYPE epguides_cache_oldest_entry_age_seconds gauge") == 1
+        assert b"epguides_cache_age_diagnostics_enabled 1" in body
+
+        set_restricted_cache_age_snapshot({})
+        with patch.object(settings, "REDIS_RESTRICTED_DIAGNOSTICS", True):
+            empty_body, _ = render_metrics()
+        assert b"epguides_cache_oldest_entry_age_seconds{" not in empty_body
+        assert b"epguides_cache_age_diagnostics_enabled 1" in empty_body
+    finally:
+        mark_restricted_cache_age_unavailable()

@@ -430,3 +430,44 @@ def test_build_validator_accepts_integer_200_key() -> None:
         },
     }
     assert build_validator(schema, "/x") is not None
+
+
+def test_cache_health_restricted_and_error_responses_match_openapi_schema() -> None:
+    """Restricted (nullable) and error /health/cache payloads validate against the published OpenAPI schema."""
+    validator = build_validator(app.openapi(), "/health/cache")
+    assert validator is not None
+
+    restricted_payload = {
+        "status": "connected",
+        "diagnostics": "restricted",
+        "total_keys": None,
+        "cached_items": {"shows": None, "episodes": None, "seasons": None, "searches": None},
+        "master_caches": {"show_list": True, "show_index": False},
+        "ttl_seconds": {"shows_list": 1200},
+        "ttl_config": {"ongoing_shows": "604800 (7 days)"},
+        "memory": {"used": None, "peak": None},
+    }
+    assert list(validator.iter_errors(restricted_payload)) == []
+    assert list(validator.iter_errors({"status": "error", "error": "connection refused"})) == []
+
+
+def test_metrics_endpoint_refreshes_restricted_cache_age(hermetic_app: TestClient) -> None:
+    """GET /metrics refreshes restricted cache ages before rendering when restricted diagnostics are enabled."""
+    from epguides_api.core.config import settings
+    from epguides_api.core.metrics import mark_restricted_cache_age_unavailable, set_restricted_cache_age_snapshot
+
+    async def _fake_refresh() -> None:
+        set_restricted_cache_age_snapshot({"show": 321.5})
+
+    try:
+        with (
+            patch.object(settings, "REDIS_RESTRICTED_DIAGNOSTICS", True),
+            patch("epguides_api.main.refresh_cache_age_gauges", side_effect=_fake_refresh) as mock_refresh,
+        ):
+            response = hermetic_app.get("/metrics")
+        assert response.status_code == 200
+        mock_refresh.assert_awaited_once()
+        assert 'epguides_cache_oldest_entry_age_seconds{type="show"} 321.5' in response.text
+        assert "epguides_cache_age_diagnostics_enabled 1" in response.text
+    finally:
+        mark_restricted_cache_age_unavailable()

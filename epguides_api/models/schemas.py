@@ -6,6 +6,7 @@ proper validation and serialization of data.
 """
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
@@ -151,6 +152,45 @@ class ShowDetailsSchema(ShowSchema):
     """
 
     episodes: list[EpisodeSchema] = Field(..., description="All episodes for the show")
+
+
+class CacheItemCounts(BaseModel):
+    """Counts of cached items by resource type; null when broad key discovery is unavailable."""
+
+    shows: int | None = None
+    episodes: int | None = None
+    seasons: int | None = None
+    searches: int | None = None
+
+
+class CacheMemoryStats(BaseModel):
+    """Redis memory usage strings; null when server memory inspection is unavailable."""
+
+    used: str | None = None
+    peak: str | None = None
+
+
+class CacheHealthConnectedResponse(BaseModel):
+    """Cache statistics when Redis is reachable."""
+
+    status: Literal["connected"]
+    diagnostics: Literal["full", "restricted"] = "full"
+    total_keys: int | None = None
+    cached_items: CacheItemCounts = Field(default_factory=CacheItemCounts)
+    master_caches: dict[str, bool] = Field(default_factory=dict)
+    ttl_seconds: dict[str, int | str] = Field(default_factory=dict)
+    ttl_config: dict[str, str] = Field(default_factory=dict)
+    memory: CacheMemoryStats = Field(default_factory=CacheMemoryStats)
+
+
+class CacheHealthErrorResponse(BaseModel):
+    """Cache statistics when Redis is unreachable or fails."""
+
+    status: Literal["error"]
+    error: str
+
+
+type CacheHealthResponse = CacheHealthConnectedResponse | CacheHealthErrorResponse
 
 
 def create_show_schema(
