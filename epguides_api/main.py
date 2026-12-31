@@ -19,7 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from epguides_api.api.endpoints import discovery, landing, mcp, shows
+from epguides_api.api.endpoints import discovery, landing, mcp, poppy_test_identity, shows
 from epguides_api.core.cache import (
     close_redis_pool,
     get_cache_stats,
@@ -296,6 +296,7 @@ async def internal_error_handler(
 app.include_router(shows.router, prefix="/shows", tags=["Shows"])
 app.include_router(mcp.router, tags=["MCP"])
 app.include_router(discovery.router, include_in_schema=False)
+app.include_router(poppy_test_identity.router, include_in_schema=False)
 app.include_router(landing.router, include_in_schema=False)
 
 
