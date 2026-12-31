@@ -11,7 +11,7 @@ ORIGIN: Final = "https://epguides.frecar.no"
 CLIENT_ID: Final = f"{ORIGIN}/poppy-test/agent.json"
 JWKS_URI: Final = f"{ORIGIN}/poppy-test/jwks.json"
 
-AGENT_METADATA: Final = {
+AGENT_METADATA: Final[dict[str, object]] = {
     "client_id": CLIENT_ID,
     "client_name": "Poppy live check (test)",
     "jwks_uri": JWKS_URI,
@@ -19,7 +19,7 @@ AGENT_METADATA: Final = {
     "token_endpoint_auth_method": "private_key_jwt",
 }
 
-AGENT_JWKS: Final = {
+AGENT_JWKS: Final[dict[str, list[dict[str, str]]]] = {
     "keys": [
         {
             "kty": "EC",
