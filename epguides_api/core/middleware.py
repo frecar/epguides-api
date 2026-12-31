@@ -17,6 +17,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 logger = logging.getLogger(__name__)
 
 
+USER_AGENT_LOG_LIMIT = 200
+
+
 class RequestIDMiddleware(BaseHTTPMiddleware):
     """
     Middleware to generate a unique request ID for each request.
@@ -143,6 +146,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                     "method": method,
                     "path": path,
                     "status_code": response.status_code,
+                    "user_agent": request.headers.get("user-agent", "")[:USER_AGENT_LOG_LIMIT],
                     "process_time_seconds": process_time,
                 },
             )
