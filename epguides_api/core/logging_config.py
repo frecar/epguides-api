@@ -18,6 +18,7 @@ _EXTRA_FIELDS = (
     "status_code",
     "process_time_seconds",
     "client",
+    "user_agent",
     "request_id",
     "error_code",
     "epguides_key",

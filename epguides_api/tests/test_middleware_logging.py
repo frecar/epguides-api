@@ -5,12 +5,14 @@ Covers request/response logging, timing headers, exception handling,
 and edge cases like missing client info.
 """
 
+import json
 import logging
 from unittest.mock import MagicMock
 
 import pytest
 
-from epguides_api.core.middleware import RequestLoggingMiddleware
+from epguides_api.core.logging_config import StructuredFormatter
+from epguides_api.core.middleware import USER_AGENT_LOG_LIMIT, RequestLoggingMiddleware
 
 
 class TestRequestLoggingMiddleware:
@@ -94,6 +96,25 @@ class TestRequestLoggingMiddleware:
 
         log_messages = [r.message for r in caplog.records]
         assert any("404" in msg for msg in log_messages)
+
+    @pytest.mark.asyncio
+    async def test_response_log_names_the_user_agent_cut_to_the_limit(self, caplog):
+        middleware = RequestLoggingMiddleware(app=MagicMock())
+        request = self._make_request()
+        request.headers = {"user-agent": "ExampleBot/1.0 " + "x" * 500}
+        response = MagicMock()
+        response.status_code = 200
+        response.headers = {}
+
+        async def call_next(req):
+            return response
+
+        with caplog.at_level(logging.INFO, logger="epguides_api.core.middleware"):
+            await middleware.dispatch(request, call_next)
+
+        logged = json.loads(StructuredFormatter().format(caplog.records[-1]))
+        assert logged["user_agent"].startswith("ExampleBot/1.0 ")
+        assert len(logged["user_agent"]) == USER_AGENT_LOG_LIMIT
 
     @pytest.mark.asyncio
     async def test_handles_missing_client(self, caplog):
