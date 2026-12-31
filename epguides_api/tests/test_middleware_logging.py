@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from epguides_api.core.logging_config import StructuredFormatter
-from epguides_api.core.middleware import USER_AGENT_LOG_LIMIT, RequestLoggingMiddleware
+from epguides_api.core.middleware import CLIENT_NAME_LIMIT, RequestLoggingMiddleware, client_product
 
 
 class TestRequestLoggingMiddleware:
@@ -22,6 +22,7 @@ class TestRequestLoggingMiddleware:
         """Create a mock request with standard attributes."""
         request = MagicMock()
         request.method = method
+        request.headers = {}
         request.url.path = path
         request.query_params = query_params or {}
         if client_host:
@@ -98,10 +99,10 @@ class TestRequestLoggingMiddleware:
         assert any("404" in msg for msg in log_messages)
 
     @pytest.mark.asyncio
-    async def test_response_log_names_the_user_agent_cut_to_the_limit(self, caplog):
+    async def test_response_log_names_the_client_product(self, caplog):
         middleware = RequestLoggingMiddleware(app=MagicMock())
         request = self._make_request()
-        request.headers = {"user-agent": "ExampleBot/1.0 " + "x" * 500}
+        request.headers = {"user-agent": "Mozilla/5.0 (compatible; ExampleBot/1.0; +mailto:someone@example.com)"}
         response = MagicMock()
         response.status_code = 200
         response.headers = {}
@@ -113,8 +114,14 @@ class TestRequestLoggingMiddleware:
             await middleware.dispatch(request, call_next)
 
         logged = json.loads(StructuredFormatter().format(caplog.records[-1]))
-        assert logged["user_agent"].startswith("ExampleBot/1.0 ")
-        assert len(logged["user_agent"]) == USER_AGENT_LOG_LIMIT
+        assert logged["client_product"] == "ExampleBot"
+
+    @pytest.mark.parametrize(
+        ("user_agent", "product"),
+        [("curl/8.5.0", "curl"), ("", ""), ("x" * 500, "x" * CLIENT_NAME_LIMIT)],
+    )
+    def test_client_product_of_an_ordinary_client(self, user_agent, product):
+        assert client_product(user_agent) == product
 
     @pytest.mark.asyncio
     async def test_handles_missing_client(self, caplog):

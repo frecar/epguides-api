@@ -7,6 +7,7 @@ per request for traceability.
 """
 
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -17,7 +18,15 @@ from starlette.middleware.base import BaseHTTPMiddleware
 logger = logging.getLogger(__name__)
 
 
-USER_AGENT_LOG_LIMIT = 200
+CLIENT_NAME_LIMIT = 60
+_NAMED_CLIENT = re.compile(r"[\w.-]*(?:bot|crawl|spider|claude|gpt|perplexity|mcp|agent)[\w.-]*", re.IGNORECASE)
+
+
+def client_product(user_agent: str) -> str:
+    """The product name of the client: no version, address or free text."""
+    named = _NAMED_CLIENT.search(user_agent)
+    words = named.group(0) if named else re.split(r"[\s/]", user_agent.strip(), maxsplit=1)[0]
+    return words[:CLIENT_NAME_LIMIT]
 
 
 class RequestIDMiddleware(BaseHTTPMiddleware):
@@ -146,7 +155,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                     "method": method,
                     "path": path,
                     "status_code": response.status_code,
-                    "user_agent": request.headers.get("user-agent", "")[:USER_AGENT_LOG_LIMIT],
+                    "client_product": client_product(request.headers.get("user-agent", "")),
                     "process_time_seconds": process_time,
                 },
             )
