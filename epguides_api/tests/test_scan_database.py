@@ -96,7 +96,7 @@ def test_an_unusable_database_is_replaced_once_and_the_replacement_reused(state,
     [
         (None, 1, "the download exited with code 1"),
         (None, 0, "trivy.db is missing or empty"),
-        ({"updated": -30, "expires": -6}, 0, "has passed"),
+        ({"updated": -200, "expires": -176}, 0, "has passed"),
         ({"updated": 2, "expires": 26}, 0, "dated in the future"),
         (OSError("no trivy"), 0, "failed or timed out"),
         (subprocess.TimeoutExpired("trivy", 600), 0, "failed or timed out"),
@@ -108,3 +108,22 @@ def test_no_image_is_scanned_without_a_current_database(download, returncode, re
     with pytest.raises(scan_images.NoCurrentTrivyDatabase, match=reason):
         _scan(tmp_path, trivy)
     assert trivy.scans == []
+
+
+def test_the_newest_published_database_is_scanned_with_its_age_while_the_publisher_is_silent(tmp_path, capsys) -> None:
+    trivy = _Trivy(tmp_path / "cache", download={"updated": -144, "expires": -120})
+    assert _scan(tmp_path, trivy) == 0
+    assert len(trivy.downloads) == 1 and trivy.scans == IMAGES
+    assert "::warning title=Old Trivy database::" in capsys.readouterr().out
+
+
+def test_findings_still_fail_the_scan_on_an_old_database(tmp_path) -> None:
+    trivy = _Trivy(tmp_path / "cache", download={"updated": -144, "expires": -120})
+
+    def with_finding(command, **kwargs):
+        result = trivy(command, **kwargs)
+        if "--download-db-only" in command:
+            return result
+        return subprocess.CompletedProcess(command, 1)
+
+    assert _scan(tmp_path, with_finding) == 1

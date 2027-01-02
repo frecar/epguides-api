@@ -17,6 +17,9 @@ _IMAGE_ID_RE = re.compile(r"sha256:[a-f0-9]{64}\Z")
 _SEVERITIES = {"CRITICAL": "1", "HIGH": "0"}
 _SCAN_TIMEOUT_SECONDS = 600
 _CLOCK_SKEW = timedelta(minutes=5)
+_PUBLISHER_GRACE = timedelta(days=7)
+_LATE_MARKER = "publisher-late"
+_DEADLINE_PASSED = "the publisher deadline"
 
 
 class TrivyScanError(ValueError):
@@ -62,6 +65,31 @@ class NoCurrentTrivyDatabase(TrivyScanError):
         )
 
 
+def _accepted_late(database: Path, updated: datetime, now: datetime) -> bool:
+    marker = database / _LATE_MARKER
+    return marker.is_file() and now - updated < _PUBLISHER_GRACE
+
+
+def _accept_if_publisher_is_silent(database: Path, now: datetime) -> bool:
+    """Accept a just-downloaded database past its deadline: nothing newer is published."""
+    try:
+        metadata = json.loads((database / "metadata.json").read_text(encoding="utf-8"))
+        updated = datetime.fromisoformat(metadata["UpdatedAt"])
+        age = now - updated
+        if not timedelta(0) <= age + _CLOCK_SKEW or age >= _PUBLISHER_GRACE:
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    (database / _LATE_MARKER).touch()
+    sys.stdout.write(
+        "::warning title=Old Trivy database::the registry offers no current database; findings count as usual "
+        f"against the newest one, built {updated.isoformat()}, age {age.total_seconds() / 3600:.1f}h, "
+        f"accepted until {_PUBLISHER_GRACE.days} days after its build\n"
+    )
+    sys.stdout.flush()
+    return True
+
+
 def _database_fault(database: Path, now: datetime) -> str | None:
     """Return why the database may not be used for a current-data scan, or ``None``."""
     content = database / "trivy.db"
@@ -74,8 +102,8 @@ def _database_fault(database: Path, now: datetime) -> str | None:
         )
         if updated > now + _CLOCK_SKEW or downloaded > now + _CLOCK_SKEW:
             return "metadata.json is dated in the future"
-        if expires <= now:
-            return f"the publisher deadline {expires.isoformat()} has passed"
+        if expires <= now and not _accepted_late(database, updated, now):
+            return f"{_DEADLINE_PASSED} {expires.isoformat()} has passed"
     except (OSError, ValueError, KeyError, TypeError):
         return "metadata.json is missing or unreadable"
     return None
@@ -96,7 +124,10 @@ def _ensure_current_database(cache_dir: str, env: dict[str, str]) -> None:
         raise NoCurrentTrivyDatabase(database, "the download failed or timed out") from exc
     if result.returncode != 0:
         raise NoCurrentTrivyDatabase(database, f"the download exited with code {result.returncode}")
-    fault = _database_fault(database, datetime.now(UTC))
+    now = datetime.now(UTC)
+    fault = _database_fault(database, now)
+    if fault is not None and fault.startswith(_DEADLINE_PASSED) and _accept_if_publisher_is_silent(database, now):
+        return
     if fault is not None:
         raise NoCurrentTrivyDatabase(database, f"after a fresh download {fault}")
 
