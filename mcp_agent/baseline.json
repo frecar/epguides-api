@@ -1,0 +1,30 @@
+{
+ "capability": "mcp_agent",
+ "cases": 13,
+ "corpus_sha256": "32bcccbdb57733faa8c78636a19ccd3b83432f565ef878b9114993d14f27b542",
+ "lower_is_better": [],
+ "metrics": {
+  "answer": {
+   "band": 0.05,
+   "mean": 1.0
+  },
+  "multi_step": {
+   "band": 0.05,
+   "mean": 1.0
+  },
+  "needed_tool": {
+   "band": 0.05,
+   "mean": 1.0
+  },
+  "within_limit": {
+   "band": 0.05,
+   "mean": 1.0
+  }
+ },
+ "model_fingerprints": [
+  "302f9ec5"
+ ],
+ "recorded": "2027-01-02",
+ "reps": 3,
+ "schema": "evalkit-baseline:1"
+}
